@@ -97,7 +97,10 @@ const I18N = {
     cp_title: 'Seu cupom de boas-vindas',
     cp_benefit: '{pct}% OFF na sua 1ª compra',
     cp_how: 'Como usar',
-    cp_conditions: '<li>Faça seu pedido pelo <strong>WhatsApp</strong> ou pelo <strong>cardápio digital</strong> e informe este código.</li><li>Válido só na <strong>primeira compra</strong>. Não vale no iFood.</li><li>O pedido tem que ser feito pelo <strong>WhatsApp cadastrado</strong>: {phone}</li><li>Uso único, válido por 30 dias.</li>',
+    cp_conditions: '<li>Toque em <strong>Pedir agora pelo WhatsApp</strong>: a mensagem com seu cupom já vai pronta.</li><li>Se montar o pedido no <strong>cardápio digital</strong>, <strong>não digite este código no carrinho</strong>: envie-o pelo WhatsApp ao finalizar o pedido.</li><li>Válido só na <strong>primeira compra</strong>. Não vale no iFood.</li><li>O pedido tem que ser feito pelo <strong>WhatsApp cadastrado</strong>: {phone}</li><li>Uso único: ao tocar no botão do WhatsApp, o cupom é enviado e não pode ser usado de novo. Válido por 30 dias.</li>',
+    cp_sent: 'Seu cupom {code} foi enviado para a HKE pelo WhatsApp em {date}. Continue seu pedido por lá! 🥡',
+    btn_open_chat: 'Abrir WhatsApp da HKE',
+    wa_hello: 'Olá, Hong Kong Express!',
     btn_order: 'Pedir agora pelo WhatsApp',
     btn_copy: 'Copiar código',
     copied: 'Código copiado ✓',
@@ -132,7 +135,10 @@ const I18N = {
     cp_title: 'Tu cupón de bienvenida',
     cp_benefit: '{pct}% OFF en tu 1ª compra',
     cp_how: 'Cómo usarlo',
-    cp_conditions: '<li>Haz tu pedido por <strong>WhatsApp</strong> o por el <strong>menú digital</strong> e informa este código.</li><li>Válido solo en la <strong>primera compra</strong>. No vale en iFood.</li><li>El pedido tiene que hacerse desde el <strong>WhatsApp registrado</strong>: {phone}</li><li>Uso único, válido por 30 días.</li>',
+    cp_conditions: '<li>Toca <strong>Pedir ahora por WhatsApp</strong>: el mensaje con tu cupón ya va listo.</li><li>Si armas el pedido en el <strong>menú digital</strong>, <strong>no escribas este código en el carrito</strong>: envíalo por WhatsApp al finalizar el pedido.</li><li>Válido solo en la <strong>primera compra</strong>. No vale en iFood.</li><li>El pedido tiene que hacerse desde el <strong>WhatsApp registrado</strong>: {phone}</li><li>Uso único: al tocar el botón de WhatsApp, el cupón se envía y no se puede volver a usar. Válido por 30 días.</li>',
+    cp_sent: 'Tu cupón {code} fue enviado a HKE por WhatsApp el {date}. ¡Sigue tu pedido por ahí! 🥡',
+    btn_open_chat: 'Abrir WhatsApp de HKE',
+    wa_hello: '¡Hola, Hong Kong Express!',
     btn_order: 'Pedir ahora por WhatsApp',
     btn_copy: 'Copiar código',
     copied: 'Código copiado ✓',
@@ -275,7 +281,14 @@ function fillCouponTexts() {
   const { client, coupon } = couponState;
   const active = document.getElementById('cp-active');
   const msg = document.getElementById('cp-msg');
-  if (!client || !coupon) {
+  const sent = document.getElementById('cp-sent');
+  sent.style.display = 'none';
+  if (coupon && coupon.used && coupon.usedVia === 'whatsapp') {
+    // Sent by the client with the WhatsApp button → burned automatically
+    active.style.display = 'none'; msg.style.display = 'none'; sent.style.display = 'block';
+    const when = coupon.usedAt ? new Date(coupon.usedAt).toLocaleString(LANG === 'es' ? 'es' : 'pt-BR', { day:'2-digit', month:'2-digit', hour:'2-digit', minute:'2-digit' }) : '';
+    document.getElementById('cp-sent-text').textContent = tr('cp_sent', { code: coupon.code, date: when });
+  } else if (!client || !coupon) {
     active.style.display = 'none'; msg.style.display = 'block'; msg.className = 'msg error'; msg.textContent = tr('cp_none');
   } else if (coupon.used) {
     active.style.display = 'none'; msg.style.display = 'block'; msg.className = 'msg success'; msg.textContent = tr('cp_used');
@@ -288,12 +301,28 @@ function fillCouponTexts() {
   }
 }
 
-window.orderWhatsApp = () => {
-  if (!couponState || !couponState.coupon) return;
+window.orderWhatsApp = async () => {
+  if (!couponState || !couponState.coupon || couponState.coupon.used) return;
   const c = couponState.client, cp = couponState.coupon;
   const text = tr('wa_msg', { code: cp.code, pct: PCT(), name: c.name, phone: c.phoneDisplay || c.phone, origem: c.origem || 'direto' });
+  // Open WhatsApp first (must happen right on the tap, or iPhone blocks it)
   window.open(waLink(text), '_blank');
+  // Then burn the coupon automatically: single use, no manual step in the panel
+  const usedAt = new Date().toISOString();
+  cp.used = true; cp.usedAt = usedAt; cp.usedVia = 'whatsapp';
+  fillCouponTexts();
+  try {
+    const ref = doc(db, 'clients', currentUser.phone);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const coupons = (snap.data().coupons || []).map(x =>
+        (x.code === cp.code && !x.used) ? { ...x, used: true, usedAt, usedVia: 'whatsapp' } : x);
+      await updateDoc(ref, { coupons });
+    }
+  } catch (e) { console.error('auto-burn failed:', e); }
 };
+
+window.openHkeChat = () => window.open(waLink(tr('wa_hello')), '_blank');
 
 window.copyCouponCode = () => {
   const code = document.getElementById('cp-code').textContent;
@@ -939,7 +968,7 @@ function renderClientsListWith(clients) {
           <button class="btn-burn-coupon" onclick="burnCoupon('${c.phone}','${c.name}','${welcomeActive.code}','${PCT()}% OFF')">🔥 Queimar</button>
         </div>`;
     } else if (welcomeUsed) {
-      welcomeTag = `<span style="font-size:10px;color:var(--gray2)">✓ ${PCT()}% OFF utilizado</span>`;
+      welcomeTag = `<span style="font-size:10px;color:var(--gray2)">✓ ${PCT()}% OFF utilizado${welcomeUsed.usedVia === 'whatsapp' ? ' (enviado pelo WhatsApp)' : ''}${welcomeUsed.usedAt ? ' · ' + new Date(welcomeUsed.usedAt).toLocaleString('pt-BR') : ''}</span>`;
     }
 
     let loyaltyTag = '';
@@ -989,7 +1018,7 @@ window.showClientProfile = async (phone) => {
       ? coupons.map(cp => {
           const type = cp.type === 'welcome' ? PCT() + '% OFF boas-vindas' : '🏆 Prêmio 50%/Gyozas';
           const status = cp.used
-            ? `<span style="color:var(--gray2)">✓ Utilizado em ${cp.usedAt ? new Date(cp.usedAt).toLocaleString('pt-BR') : 'N/A'}</span>`
+            ? `<span style="color:var(--gray2)">✓ Utilizado em ${cp.usedAt ? new Date(cp.usedAt).toLocaleString('pt-BR') : 'N/A'}${cp.usedVia === 'whatsapp' ? '<br>(botão do WhatsApp)' : ''}</span>`
             : `<span style="color:#5DC870">● Ativo</span>`;
           const createdCp = cp.createdAt ? new Date(cp.createdAt).toLocaleString('pt-BR') : 'N/A';
           return `<div class="history-item">
@@ -1843,6 +1872,10 @@ window.showToast = (msg) => {
       <p class="cp-tip" data-i18n="cp_tip"></p>
     </div>
     <div id="cp-msg" class="msg info" style="display:none"></div>
+    <div id="cp-sent" style="display:none">
+      <div class="msg success" id="cp-sent-text" style="font-size:15px;line-height:1.5;padding:16px"></div>
+      <button class="btn btn-red" style="margin-top:14px" onclick="openHkeChat()" data-i18n="btn_open_chat">Abrir WhatsApp da HKE</button>
+    </div>
   </div>
 </div>
 
