@@ -47,6 +47,7 @@ let currentGeneratedCode = null;
 // ══════════════════════════════════
 const MODO_CADASTRO = window.MODO_CADASTRO === true;
 const HKE_WA = '558487068744';
+const TERMS_VERSION = '2026-12-07'; // change when the Terms text changes
 const CARDAPIO_URL = 'https://hkexpres.github.io/Hong-Kong-Express-CARDAPIO/';
 window.CARDAPIO_URL = CARDAPIO_URL;
 const URL_PARAMS = new URLSearchParams(location.search);
@@ -83,7 +84,7 @@ const I18N = {
     lbl_lastname: 'Sobrenome', ph_lastname: 'Ex: Silva',
     lbl_phone: 'WhatsApp',
     lbl_city: 'Cidade onde você mora (opcional)', ph_city: 'Ex: Natal',
-    terms_html: 'Li e aceito os <a onclick="showTerms()">Termos e Condições</a> e a Política de Privacidade (LGPD), incluindo receber descontos e promoções da HKE pelo WhatsApp.',
+    terms_html: 'Li e aceito os <a onclick="event.preventDefault();event.stopPropagation();showTerms()">Termos e Condições</a> e a Política de Privacidade (LGPD), incluindo receber descontos e promoções da HKE pelo WhatsApp.',
     btn_submit: 'Quero meu cupom →',
     country_other: 'Outro',
     ph_phone_other: '+ código do país + número',
@@ -125,7 +126,7 @@ const I18N = {
     lbl_lastname: 'Apellido', ph_lastname: 'Ej: García',
     lbl_phone: 'WhatsApp',
     lbl_city: 'Ciudad donde vives (opcional)', ph_city: 'Ej: Buenos Aires',
-    terms_html: 'Leí y acepto los <a onclick="showTerms()">Términos y Condiciones</a> y la Política de Privacidad (LGPD), incluido recibir descuentos y promociones de HKE por WhatsApp.',
+    terms_html: 'Leí y acepto los <a onclick="event.preventDefault();event.stopPropagation();showTerms()">Términos y Condiciones</a> y la Política de Privacidad (LGPD), incluido recibir descuentos y promociones de HKE por WhatsApp.',
     btn_submit: 'Quiero mi cupón →',
     country_other: 'Otro',
     ph_phone_other: '+ código de país + número',
@@ -179,7 +180,6 @@ function applyLang() {
   document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = tr(el.dataset.i18nPh); });
   document.querySelectorAll('.lang-toggle button').forEach(b => b.classList.toggle('active', b.dataset.lang === LANG));
   document.querySelectorAll('.pct-val').forEach(el => { el.textContent = PCT(); });
-  document.querySelectorAll('.terms-lang').forEach(el => { el.style.display = el.dataset.lang === LANG ? 'block' : 'none'; });
   const other = document.querySelector('#reg-country option[value="other"]');
   if (other) other.textContent = '🌎 ' + tr('country_other');
   if (window.onCountryChange) onCountryChange();
@@ -537,7 +537,7 @@ window.registerClient = async () => {
     const clientData = {
       name, phone: norm.id, phoneDisplay: norm.display, countryCode: norm.cc,
       stamps: 0, coupons: [], createdAt: serverTimestamp(),
-      termsAccepted: true, termsAcceptedAt: nowIso,
+      termsAccepted: true, termsAcceptedAt: nowIso, termsVersion: TERMS_VERSION,
       origem: ORIGEM, idioma: LANG, cidade,
       aceitaPromos, aceitaPromosAt: aceitaPromos ? nowIso : null,
     };
@@ -1080,7 +1080,7 @@ window.showClientProfile = async (phone) => {
       <div style="margin-bottom:8px">
         <div style="font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--gray);margin-bottom:10px">Cadastro</div>
         <div style="font-size:13px;color:#AAA">${createdDate}</div>
-        <div style="font-size:11px;color:var(--gray);margin-top:4px">T&C aceitos: ${c.termsAccepted ? '✓ Sim' : '—'}</div>
+        <div style="font-size:11px;color:var(--gray);margin-top:4px">T&C aceitos: ${c.termsAccepted ? '✓ Sim' + (c.termsVersion ? ' (versão ' + esc(c.termsVersion) + ')' : '') : '—'}</div>
         <div style="font-size:12px;color:#AAA;margin-top:10px;line-height:1.7">
           Origem: <strong style="color:var(--yellow)">${esc(c.origem || '—')}</strong><br>
           Cidade: ${esc(c.cidade || '—')}<br>
@@ -2086,81 +2086,51 @@ window.showToast = (msg) => {
     <button class="modal-close" onclick="closeTerms()">✕</button>
     <h2 data-i18n="terms_title">Termos e Condições</h2>
 
-    <div class="terms-content terms-lang" data-lang="pt">
-      <h3>1. Identificação</h3>
-      <p>Hong Kong Express, empresa de entrega de comida em Pipa (RN), doravante denominada "HKE", opera este cadastro de clientes e o cupom de boas-vindas.</p>
+    <div class="terms-content">
+      <h3>1. Responsável pelos dados</h3>
+      <p><strong>Hong Kong Express</strong> (nome fantasia), CNPJ <strong>59.647.334/0001-02</strong>, Praia da Pipa, Tibau do Sul/RN, Brasil, doravante "HKE". Contato para qualquer assunto sobre seus dados: WhatsApp <strong>+55 84 8706-8744</strong>.</p>
 
-      <h3>2. Dados coletados (LGPD – Lei 13.709/2018)</h3>
-      <p>Coletamos: <strong>nome</strong>, <strong>sobrenome</strong>, <strong>número de WhatsApp</strong> e, se informada, a <strong>cidade</strong> onde você mora. Também registramos por onde o cadastro foi feito (ex.: flyer de pousada ou condomínio) e o idioma escolhido. A base legal é o seu consentimento (Art. 7º, inciso I da LGPD).</p>
+      <h3>2. Dados coletados</h3>
+      <p>Nome, sobrenome, número de WhatsApp e, se você informar, a cidade onde mora. Também registramos por onde o cadastro foi feito (ex.: flyer de pousada ou condomínio), o idioma escolhido e a data e hora do aceite destes Termos.</p>
 
-      <h3>3. Finalidade</h3>
-      <p>Usamos esses dados para: (a) emitir e validar o seu cupom de boas-vindas; (b) atender os seus pedidos; (c) enviar pelo WhatsApp comunicações com descontos, promoções, cupons especiais e benefícios.</p>
+      <h3>3. Para que usamos seus dados</h3>
+      <p>(a) emitir e validar o seu cupom de boas-vindas; (b) atender os seus pedidos; (c) enviar pelo WhatsApp descontos, promoções, cupons especiais e benefícios (ver item 9). A base legal é o seu consentimento (LGPD – Lei 13.709/2018, Art. 7º, I).</p>
 
-      <h3>4. Armazenamento e segurança</h3>
-      <p>Os dados são armazenados no Firebase Firestore (Google LLC). A HKE adota medidas técnicas adequadas para proteção dos dados pessoais.</p>
+      <h3>4. Onde os dados ficam guardados</h3>
+      <p>No Firebase Firestore, serviço da Google LLC, cujos servidores podem estar fora do Brasil. Ao aceitar estes Termos, você concorda com essa transferência internacional, feita com as medidas de segurança do provedor (LGPD, Art. 33).</p>
 
-      <h3>5. Direitos do titular</h3>
-      <p>Conforme Arts. 18 e 19 da LGPD, você tem direito a: confirmação do tratamento, acesso aos dados, correção, eliminação, portabilidade e revogação do consentimento. Para exercer seus direitos, fale com a gente pelo WhatsApp.</p>
+      <h3>5. Por quanto tempo</h3>
+      <p>Enquanto você for cliente da HKE ou até você pedir a exclusão, o que ocorrer primeiro.</p>
 
-      <h3>6. Compartilhamento</h3>
-      <p>A HKE não vende, aluga ou compartilha seus dados pessoais com terceiros para fins comerciais.</p>
+      <h3>6. Seus direitos</h3>
+      <p>Você pode, a qualquer momento e sem custo: confirmar se tratamos seus dados, acessá-los, corrigi-los, pedir a exclusão, a portabilidade e revogar o consentimento (LGPD, Arts. 18 e 19). Basta escrever para o WhatsApp do item 1.</p>
 
-      <h3>7. Cupom de boas-vindas (<span class="pct-val">10</span>% OFF)</h3>
-      <p>Cada novo cliente cadastrado recebe um cupom de <strong><span class="pct-val">10</span>% de desconto</strong>, nas seguintes condições:</p>
-      <p>(a) <strong>um cupom por número de WhatsApp</strong>, de uso único; (b) válido <strong>somente na primeira compra</strong>; (c) válido apenas para pedidos feitos pelo <strong>WhatsApp da HKE</strong> ou pelo <strong>cardápio digital</strong> — <strong>não vale para pedidos pelo iFood</strong> ou outros aplicativos; (d) o pedido deve ser feito pelo número de WhatsApp cadastrado — pedidos de outros números serão recusados; (e) validade de 30 dias após a emissão; (f) não acumulável com outras promoções, descontos ou cupons; (g) aplica-se ao valor dos produtos, sem incluir a taxa de entrega; (h) cadastros com dados falsos, números inválidos ou duplicados serão cancelados sem aviso prévio.</p>
+      <h3>7. Compartilhamento</h3>
+      <p>A HKE não vende, aluga nem compartilha seus dados pessoais com terceiros para fins comerciais.</p>
 
-      <h3>8. Comunicações pelo WhatsApp</h3>
-      <p>Ao aceitar estes Termos, você concorda em receber da HKE, pelo WhatsApp cadastrado, comunicações com <strong>descontos, promoções, cupons especiais e benefícios</strong> exclusivos para clientes cadastrados. Você pode deixar de receber a qualquer momento: basta responder <strong>SAIR</strong>. Deixar de receber não cancela o seu cupom de boas-vindas.</p>
+      <h3>8. Cupom de boas-vindas (<span class="pct-val">10</span>% OFF)</h3>
+      <p>Cada novo cliente cadastrado recebe um cupom de <strong><span class="pct-val">10</span>% de desconto</strong>, nas seguintes condições: (a) <strong>um cupom por número de WhatsApp</strong>, de uso único; (b) válido <strong>somente na primeira compra</strong>; (c) válido apenas para pedidos pelo <strong>WhatsApp da HKE</strong> ou pelo <strong>cardápio digital</strong> — <strong>não vale no iFood</strong> nem em outros aplicativos; (d) o pedido deve ser feito pelo número de WhatsApp cadastrado; (e) validade de 30 dias após a emissão; (f) não acumulável com outras promoções, descontos ou cupons; (g) aplica-se ao valor dos produtos, sem incluir a taxa de entrega; (h) cadastros com dados falsos, números inválidos ou duplicados serão cancelados sem aviso prévio.</p>
+
+      <h3>9. Comunicações pelo WhatsApp</h3>
+      <p>Ao aceitar estes Termos, você concorda em receber da HKE, no WhatsApp cadastrado, comunicações com <strong>descontos, promoções, cupons especiais e benefícios</strong>. Para deixar de receber, basta responder <strong>SAIR</strong> a qualquer momento. Deixar de receber não cancela o seu cupom de boas-vindas.</p>
+
+      <h3>10. Idade mínima</h3>
+      <p>O cadastro é permitido somente para maiores de 18 anos.</p>
 
       <div class="loyalty-only">
         <h3>Programa de Fidelidade</h3>
         <p>A cada R$50,00 em pedidos confirmados o cliente recebe 1 (um) selo digital. Ao completar 5 (cinco) selos, o cliente recebe um cupom de 50% de desconto ou 8 gyozas grátis, válido para o próximo pedido. Os selos não são transferíveis e não têm valor monetário. Os selos acumulados têm validade de 12 meses a partir da data do último pedido registrado.</p>
       </div>
 
-      <h3>9. Alterações</h3>
-      <p>A HKE reserva-se o direito de modificar estes termos, com comunicação prévia ao cliente via WhatsApp.</p>
+      <h3>11. Alterações</h3>
+      <p>A HKE pode modificar estes Termos, avisando previamente pelo WhatsApp. A versão aceita por você fica registrada.</p>
 
-      <h3>10. Foro</h3>
-      <p>Fica eleito o foro da comarca de Natal, Estado do Rio Grande do Norte, Brasil, para dirimir quaisquer controvérsias decorrentes deste instrumento.</p>
+      <h3>12. Foro</h3>
+      <p>Fica eleito o foro da comarca de Natal, Estado do Rio Grande do Norte, Brasil, para resolver quaisquer controvérsias decorrentes destes Termos.</p>
 
-      <p style="margin-top:20px;font-size:11px;color:#666">Última atualização: Dezembro de 2026</p>
+      <p style="margin-top:20px;font-size:11px;color:#666">Versão de 7 de dezembro de 2026</p>
     </div>
 
-    <div class="terms-content terms-lang" data-lang="es" style="display:none">
-      <p style="font-size:11px;color:#777">Traducción al español con fines informativos. En caso de diferencia, prevalece la versión en portugués.</p>
-      <h3>1. Identificación</h3>
-      <p>Hong Kong Express, empresa de delivery de comida en Pipa (RN, Brasil), en adelante "HKE", opera este registro de clientes y el cupón de bienvenida.</p>
-
-      <h3>2. Datos que recopilamos (LGPD – Ley brasileña 13.709/2018)</h3>
-      <p>Recopilamos: <strong>nombre</strong>, <strong>apellido</strong>, <strong>número de WhatsApp</strong> y, si la informas, la <strong>ciudad</strong> donde vives. También registramos por dónde te registraste (ej.: folleto de posada o condominio) y el idioma elegido. La base legal es tu consentimiento (Art. 7º, inciso I de la LGPD).</p>
-
-      <h3>3. Finalidad</h3>
-      <p>Usamos estos datos para: (a) emitir y validar tu cupón de bienvenida; (b) atender tus pedidos; (c) enviarte por WhatsApp comunicaciones con descuentos, promociones, cupones especiales y beneficios.</p>
-
-      <h3>4. Almacenamiento y seguridad</h3>
-      <p>Los datos se almacenan en Firebase Firestore (Google LLC). HKE adopta medidas técnicas adecuadas para proteger los datos personales.</p>
-
-      <h3>5. Tus derechos</h3>
-      <p>Según los Arts. 18 y 19 de la LGPD, tienes derecho a: confirmación del tratamiento, acceso a los datos, corrección, eliminación, portabilidad y revocación del consentimiento. Para ejercerlos, escríbenos por WhatsApp.</p>
-
-      <h3>6. Compartición</h3>
-      <p>HKE no vende, alquila ni comparte tus datos personales con terceros con fines comerciales.</p>
-
-      <h3>7. Cupón de bienvenida (<span class="pct-val">10</span>% OFF)</h3>
-      <p>Cada cliente nuevo registrado recibe un cupón de <strong><span class="pct-val">10</span>% de descuento</strong>, con estas condiciones:</p>
-      <p>(a) <strong>un cupón por número de WhatsApp</strong>, de uso único; (b) válido <strong>solo en la primera compra</strong>; (c) válido solo para pedidos hechos por el <strong>WhatsApp de HKE</strong> o por el <strong>menú digital</strong> — <strong>no vale para pedidos por iFood</strong> ni otras aplicaciones; (d) el pedido debe hacerse desde el número de WhatsApp registrado — se rechazarán pedidos de otros números; (e) válido por 30 días desde su emisión; (f) no acumulable con otras promociones, descuentos o cupones; (g) se aplica al valor de los productos, sin incluir el costo de envío; (h) los registros con datos falsos, números inválidos o duplicados serán cancelados sin previo aviso.</p>
-
-      <h3>8. Comunicaciones por WhatsApp</h3>
-      <p>Al aceptar estos Términos, aceptas recibir de HKE, en el WhatsApp registrado, comunicaciones con <strong>descuentos, promociones, cupones especiales y beneficios</strong> exclusivos para clientes registrados. Puedes dejar de recibirlas en cualquier momento: solo responde <strong>SALIR</strong>. Dejar de recibirlas no cancela tu cupón de bienvenida.</p>
-
-      <h3>9. Cambios</h3>
-      <p>HKE se reserva el derecho de modificar estos términos, avisando previamente al cliente por WhatsApp.</p>
-
-      <h3>10. Jurisdicción</h3>
-      <p>Para resolver cualquier controversia se elige el foro de la comarca de Natal, Estado de Rio Grande do Norte, Brasil.</p>
-
-      <p style="margin-top:20px;font-size:11px;color:#666">Última actualización: diciembre de 2026</p>
-    </div>
     <button class="btn btn-yellow" style="margin-top:20px" onclick="closeTerms()" data-i18n="terms_ok">Entendi ✓</button>
   </div>
 </div>
