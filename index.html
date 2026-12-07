@@ -110,7 +110,7 @@ const I18N = {
     btn_menu: 'Ver cardápio →',
     link_menu_before: 'Ver cardápio antes →',
     cp_tap_copy: 'Toque no código para copiar',
-    cp_fine: 'Válido só pelo WhatsApp cadastrado. Não vale no iFood, em combos nem com outras promoções.',
+    cp_fine: 'Desconto não válido no iFood, na compra de combos, nem acumulável com outras promoções.<br>Válido só pelo WhatsApp cadastrado.',
     copied: 'Código copiado ✓',
     copied_menu: 'Código copiado! Envie pelo WhatsApp ao finalizar o pedido.',
     cp_tip: 'Dica: tire um print desta tela. Seu cupom também fica salvo neste link.',
@@ -154,7 +154,7 @@ const I18N = {
     btn_menu: 'Ver menú →',
     link_menu_before: 'Ver menú antes →',
     cp_tap_copy: 'Toca el código para copiarlo',
-    cp_fine: 'Válido solo desde el WhatsApp registrado. No vale en iFood, en combos ni con otras promociones.',
+    cp_fine: 'Descuento no válido en iFood, en la compra de combos, ni acumulable con otras promociones.<br>Válido solo desde el WhatsApp registrado.',
     copied: 'Código copiado ✓',
     copied_menu: '¡Código copiado! Envíalo por WhatsApp al finalizar el pedido.',
     cp_tip: 'Tip: haz una captura de pantalla. Tu cupón también queda guardado en este enlace.',
@@ -1805,7 +1805,7 @@ window.showToast = (msg) => {
   #reg-submit { font-size:20px; font-weight:800; padding:20px 15px; border-radius:14px; letter-spacing:.3px; box-shadow:0 0 28px var(--red-glow); }
   .cp-tap { font-size:11px; color:var(--gray); margin-top:8px; }
   .cp-box:active { transform:scale(.98); }
-  .cp-fine { font-size:12px; color:var(--gray); margin-top:14px; line-height:1.5; }
+  .cp-fine { font-size:14px; font-weight:500; color:var(--white); margin-top:16px; line-height:1.55; }
   .cp-how { text-align:left; background:var(--black2); border:1px solid rgba(255,255,255,.06); border-radius:14px; padding:14px 16px; margin-top:16px; }
   .cp-how h3 { font-size:11px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:var(--gray); margin-bottom:8px; }
   .cp-how ul { padding-left:18px; font-size:13px; color:#BBB; line-height:1.6; }
@@ -1900,7 +1900,7 @@ window.showToast = (msg) => {
       </div>
       <button class="btn btn-red" onclick="orderWhatsApp()" data-i18n="btn_order">Pedir agora com meu desconto</button>
       <a class="menu-link" onclick="openCardapio()" data-i18n="btn_menu">Ver cardápio →</a>
-      <p class="cp-fine" data-i18n="cp_fine"></p>
+      <p class="cp-fine" data-i18n-html="cp_fine"></p>
     </div>
     <div id="cp-msg" class="msg info" style="display:none"></div>
     <div id="cp-sent" style="display:none">
