@@ -47,7 +47,7 @@ let currentGeneratedCode = null;
 // ══════════════════════════════════
 const MODO_CADASTRO = window.MODO_CADASTRO === true;
 const HKE_WA = '558487068744';
-const TERMS_VERSION = '2026-12-07'; // change when the Terms text changes
+const TERMS_VERSION = '2026-12-07-v2'; // change when the Terms text changes
 const CARDAPIO_URL = 'https://hkexpres.github.io/Hong-Kong-Express-CARDAPIO/';
 window.CARDAPIO_URL = CARDAPIO_URL;
 const URL_PARAMS = new URLSearchParams(location.search);
@@ -83,6 +83,7 @@ const I18N = {
     lbl_name: 'Nome', ph_name: 'Ex: Marina',
     lbl_lastname: 'Sobrenome', ph_lastname: 'Ex: Silva',
     lbl_phone: 'WhatsApp',
+    phone_hint: 'Use o WhatsApp deste celular. O desconto só vale se o pedido vier deste número.',
     lbl_city: 'Cidade onde você mora (opcional)', ph_city: 'Ex: Natal',
     terms_html: 'Ao tocar em “Quero meu desconto”, você aceita os <a onclick="showTerms()">Termos e Condições</a> e a Política de Privacidade (LGPD), incluindo receber descontos e promoções da HKE pelo WhatsApp.',
     terms_link: '📄 Ver Termos e Condições',
@@ -109,14 +110,14 @@ const I18N = {
     btn_menu: 'Ver cardápio →',
     link_menu_before: 'Ver cardápio antes →',
     cp_tap_copy: 'Toque no código para copiar',
-    cp_fine: 'Válido só pelo WhatsApp cadastrado. Não vale no iFood.',
+    cp_fine: 'Válido só pelo WhatsApp cadastrado. Não vale no iFood, em combos nem com outras promoções.',
     copied: 'Código copiado ✓',
     copied_menu: 'Código copiado! Envie pelo WhatsApp ao finalizar o pedido.',
     cp_tip: 'Dica: tire um print desta tela. Seu cupom também fica salvo neste link.',
     cp_not_you: 'Não é você? Cadastrar outro número',
     cp_used: 'Este cupom já foi utilizado. Obrigado por pedir com a gente! 🥡',
     cp_none: 'Não encontramos um cupom ativo para este número. Fale com a gente pelo WhatsApp.',
-    wa_msg: 'Olá, Hong Kong Express! Me cadastrei e quero garantir meu cupom de boas-vindas.\n\n*Cupom:* {code} ({pct}% OFF na 1ª compra)\n*Nome:* {name}\n*WhatsApp cadastrado:* {phone}\n*Origem do cadastro:* {origem}',
+    wa_msg: 'Olá, Hong Kong Express! Me cadastrei e quero garantir meu cupom de boas-vindas.\n\n*Cupom:* {code} ({pct}% OFF na 1ª compra)\n*Nome:* {name}\n*WhatsApp cadastrado:* {phone}\n\n*Atenção:* válido só se esta mensagem for enviada pelo número cadastrado. Não acumulável com outras promoções e não válido para combos.',
     terms_title: 'Termos e Condições', terms_ok: 'Entendi ✓',
   },
   es: {
@@ -126,6 +127,7 @@ const I18N = {
     lbl_name: 'Nombre', ph_name: 'Ej: Lucía',
     lbl_lastname: 'Apellido', ph_lastname: 'Ej: García',
     lbl_phone: 'WhatsApp',
+    phone_hint: 'Usa el WhatsApp de este celular. El descuento solo vale si el pedido llega desde este número.',
     lbl_city: 'Ciudad donde vives (opcional)', ph_city: 'Ej: Buenos Aires',
     terms_html: 'Al tocar “Quiero mi descuento”, aceptas los <a onclick="showTerms()">Términos y Condiciones</a> y la Política de Privacidad (LGPD), incluido recibir descuentos y promociones de HKE por WhatsApp.',
     terms_link: '📄 Ver Términos y Condiciones',
@@ -152,14 +154,14 @@ const I18N = {
     btn_menu: 'Ver menú →',
     link_menu_before: 'Ver menú antes →',
     cp_tap_copy: 'Toca el código para copiarlo',
-    cp_fine: 'Válido solo desde el WhatsApp registrado. No vale en iFood.',
+    cp_fine: 'Válido solo desde el WhatsApp registrado. No vale en iFood, en combos ni con otras promociones.',
     copied: 'Código copiado ✓',
     copied_menu: '¡Código copiado! Envíalo por WhatsApp al finalizar el pedido.',
     cp_tip: 'Tip: haz una captura de pantalla. Tu cupón también queda guardado en este enlace.',
     cp_not_you: '¿No eres tú? Registrar otro número',
     cp_used: 'Este cupón ya fue utilizado. ¡Gracias por pedir con nosotros! 🥡',
     cp_none: 'No encontramos un cupón activo para este número. Escríbenos por WhatsApp.',
-    wa_msg: '¡Hola, Hong Kong Express! Me registré y quiero asegurar mi cupón de bienvenida.\n\n*Cupón:* {code} ({pct}% OFF en la 1ª compra)\n*Nombre:* {name}\n*WhatsApp registrado:* {phone}\n*Origen del registro:* {origem}',
+    wa_msg: '¡Hola, Hong Kong Express! Me registré y quiero asegurar mi cupón de bienvenida.\n\n*Cupón:* {code} ({pct}% OFF en la 1ª compra)\n*Nombre:* {name}\n*WhatsApp registrado:* {phone}\n\n*Atención:* válido solo si este mensaje se envía desde el número registrado. No acumulable con otras promociones y no válido para combos.',
     terms_title: 'Términos y Condiciones', terms_ok: 'Entendido ✓',
   }
 };
@@ -521,6 +523,9 @@ window.registerClient = async () => {
   if (!lastName || lastName.length < 2) { showRegMsg(tr('err_lastname'),'error'); return; }
   if (!norm) { showRegMsg(tr(country === '55' ? 'err_phone_br' : 'err_phone'),'error'); return; }
 
+  // One sign-up per phone/browser
+  if (localStorage.getItem('hke_device_registered')) { showRegMsg(tr('err_dup'),'info'); return; }
+
   registering = true;
   const btn = document.getElementById('reg-submit');
   if (btn) btn.disabled = true;
@@ -563,6 +568,7 @@ window.registerClient = async () => {
 
     currentUser = { name, phone: norm.id };
     localStorage.setItem('hke_user', JSON.stringify(currentUser));
+    localStorage.setItem('hke_device_registered', norm.id);
     document.getElementById('reg-msg').className = 'msg hidden';
 
     if (MODO_CADASTRO) {
@@ -1792,6 +1798,7 @@ window.showToast = (msg) => {
   .cp-code { font-size:34px; font-weight:700; letter-spacing:6px; color:var(--yellow); text-shadow:0 0 14px rgba(245,224,64,.5); user-select:none; -webkit-user-select:none; }
   .cp-benefit { font-size:16px; font-weight:700; color:var(--white); margin-top:10px; }
   .menu-link { display:inline-block; margin-top:12px; padding:6px 10px; font-size:14px; font-weight:600; color:var(--yellow); text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+  .field-hint { font-size:12px; color:var(--yellow); opacity:.85; margin-top:7px; line-height:1.45; }
   .reg-legal { font-size:11px; color:var(--gray); line-height:1.5; text-align:center; margin-top:12px; }
   .reg-legal a, .reg-legal-link a { color:var(--yellow); text-decoration:underline; cursor:pointer; }
   .reg-legal-link { text-align:center; font-size:11px; font-weight:400; margin-top:4px; }
@@ -1863,6 +1870,7 @@ window.showToast = (msg) => {
         <select id="reg-country" onchange="onCountryChange()" aria-label="País"></select>
         <input type="tel" id="reg-phone" placeholder="84 99999-9999" inputmode="numeric" autocomplete="tel-national">
       </div>
+      <div class="field-hint" data-i18n="phone_hint"></div>
     </div>
     <div class="field-group">
       <label for="reg-city" data-i18n="lbl_city">Cidade onde você mora (opcional)</label>
@@ -2111,7 +2119,7 @@ window.showToast = (msg) => {
       <p>A HKE não vende, aluga nem compartilha seus dados pessoais com terceiros para fins comerciais.</p>
 
       <h3>8. Cupom de boas-vindas (<span class="pct-val">10</span>% OFF)</h3>
-      <p>Cada novo cliente cadastrado recebe um cupom de <strong><span class="pct-val">10</span>% de desconto</strong>, nas seguintes condições: (a) <strong>um cupom por número de WhatsApp</strong>, de uso único; (b) válido <strong>somente na primeira compra</strong>; (c) válido apenas para pedidos pelo <strong>WhatsApp da HKE</strong> ou pelo <strong>cardápio digital</strong> — <strong>não vale no iFood</strong> nem em outros aplicativos; (d) o pedido deve ser feito pelo número de WhatsApp cadastrado; (e) validade de 30 dias após a emissão; (f) não acumulável com outras promoções, descontos ou cupons; (g) aplica-se ao valor dos produtos, sem incluir a taxa de entrega; (h) cadastros com dados falsos, números inválidos ou duplicados serão cancelados sem aviso prévio.</p>
+      <p>Cada novo cliente cadastrado recebe um cupom de <strong><span class="pct-val">10</span>% de desconto</strong>, nas seguintes condições: (a) <strong>um cupom por número de WhatsApp</strong>, de uso único; (b) válido <strong>somente na primeira compra</strong>; (c) válido apenas para pedidos pelo <strong>WhatsApp da HKE</strong> ou pelo <strong>cardápio digital</strong> — <strong>não vale no iFood</strong> nem em outros aplicativos; (d) o pedido deve ser feito pelo número de WhatsApp cadastrado — mensagens enviadas de outro número não dão direito ao desconto; (d.1) é permitido um cadastro por aparelho; (e) validade de 30 dias após a emissão; (f) <strong>não acumulável</strong> com outras promoções, descontos ou cupons e <strong>não válido para combos</strong>, que já têm preço promocional; (g) aplica-se ao valor dos produtos, sem incluir a taxa de entrega; (h) cadastros com dados falsos, números inválidos ou duplicados serão cancelados sem aviso prévio.</p>
 
       <h3>9. Comunicações pelo WhatsApp</h3>
       <p>Ao aceitar estes Termos, você concorda em receber da HKE, no WhatsApp cadastrado, comunicações com <strong>descontos, promoções, cupons especiais e benefícios</strong>. Para deixar de receber, basta responder <strong>SAIR</strong> a qualquer momento. Deixar de receber não cancela o seu cupom de boas-vindas.</p>
@@ -2130,7 +2138,7 @@ window.showToast = (msg) => {
       <h3>12. Foro</h3>
       <p>Fica eleito o foro da comarca de Natal, Estado do Rio Grande do Norte, Brasil, para resolver quaisquer controvérsias decorrentes destes Termos.</p>
 
-      <p style="margin-top:20px;font-size:11px;color:#666">Versão de 7 de dezembro de 2026</p>
+      <p style="margin-top:20px;font-size:11px;color:#666">Versão 2 — 7 de dezembro de 2026</p>
     </div>
 
     <button class="btn btn-yellow" style="margin-top:20px" onclick="closeTerms()" data-i18n="terms_ok">Entendi ✓</button>
