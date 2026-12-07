@@ -18,7 +18,7 @@
 <!-- Firebase SDK -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app.js";
-import { getFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, updateDoc, query, where, serverTimestamp, runTransaction }
+import { getFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, updateDoc, query, where, serverTimestamp, runTransaction, deleteDoc }
   from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -1099,6 +1099,8 @@ window.showClientProfile = async (phone) => {
         <div style="font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--gray);margin-bottom:10px">Histórico de cupons</div>
         ${couponHistory}
       </div>
+      <button class="btn-admin btn-danger" style="margin-top:20px" onclick="deleteClient('${esc(phone)}')">🗑 Excluir cliente</button>
+      <div style="font-size:11px;color:var(--gray);margin-top:6px;text-align:center">Apaga todos os dados deste cliente. O número fica livre para um novo cadastro.</div>
     `;
   } catch(e) {
     document.getElementById('client-profile-content').innerHTML = '<div class="empty-state">Erro ao carregar perfil</div>';
@@ -1107,6 +1109,32 @@ window.showClientProfile = async (phone) => {
 };
 
 
+
+// ══════════════════════════════════
+// ADMIN — excluir cliente / liberar celular (testes e pedidos LGPD)
+// ══════════════════════════════════
+window.deleteClient = async (phone) => {
+  const c = allClientsCache.find(x => x.phone === phone);
+  const label = (c ? c.name + ' — ' : '') + phone;
+  if (!confirm('Excluir o cliente ' + label + '?\n\nTodos os dados e o cupom dele serão apagados. Não dá para desfazer.')) return;
+  try {
+    await deleteDoc(doc(db, 'clients', phone));
+    document.getElementById('modal-client-profile').classList.remove('show');
+    showToast('Cliente ' + phone + ' excluído ✓');
+    renderAdminPanel();
+  } catch (e) {
+    console.error(e);
+    alert('Não foi possível excluir. Verifique a conexão ou as regras do Firebase.');
+  }
+};
+
+window.releaseThisPhone = () => {
+  if (!confirm('Liberar ESTE celular para um novo cadastro?\n\n(Apaga só o registro salvo neste aparelho. Não apaga nada no Firebase.)')) return;
+  localStorage.removeItem('hke_user');
+  localStorage.removeItem('hke_device_registered');
+  currentUser = null; couponState = null;
+  showToast('Este celular foi liberado ✓');
+};
 
 // ══════════════════════════════════
 // SETTINGS
@@ -2080,6 +2108,12 @@ window.showToast = (msg) => {
       <h2>Registros</h2>
       <button class="btn-admin" style="background:rgba(100,150,255,.1);color:#6496FF;border:1px solid rgba(100,150,255,.25);margin-bottom:10px" onclick="showStampLog()">📋 Registro de selos</button>
 
+    </div>
+
+    <div class="admin-section">
+      <h2>Testes</h2>
+      <p style="font-size:12px;color:var(--gray);margin-bottom:12px">Para testar de novo: exclua o cliente de teste (toque no nome dele na lista → Excluir cliente) e depois libere este celular.</p>
+      <button class="btn-admin btn-copy" onclick="releaseThisPhone()">📱 Liberar este celular</button>
     </div>
 
     <div class="admin-section">
