@@ -89,7 +89,7 @@ const I18N = {
     err_phone: 'Digite um WhatsApp válido',
     err_phone_br: 'Digite DDD + número. Ex: 84 99999-9999',
     err_terms: 'Você precisa aceitar os Termos e Condições para continuar',
-    err_dup: 'Este número já está cadastrado. Se perdeu seu código, fale com a gente pelo WhatsApp.',
+    err_dup: 'Você já está cadastrado(a). Obrigado!',
     err_generic: 'Erro ao cadastrar. Verifique sua conexão e tente novamente.',
     saving: 'Gerando seu cupom...',
     loading: 'Carregando...',
@@ -124,7 +124,7 @@ const I18N = {
     err_phone: 'Escribe un WhatsApp válido',
     err_phone_br: 'Escribe DDD + número. Ej: 84 99999-9999',
     err_terms: 'Tienes que aceptar los Términos y Condiciones para continuar',
-    err_dup: 'Este número ya está registrado. Si perdiste tu código, escríbenos por WhatsApp.',
+    err_dup: 'Ya estás registrado(a). ¡Gracias!',
     err_generic: 'Error al registrarte. Revisa tu conexión e inténtalo de nuevo.',
     saving: 'Generando tu cupón...',
     loading: 'Cargando...',
@@ -482,7 +482,7 @@ window.registerClient = async () => {
     // 1) The same number may already exist written another way (with 55, without the 9…)
     for (const v of phoneVariants(norm)) {
       const snap = await getDoc(doc(db, 'clients', v));
-      if (snap.exists()) { showRegMsg(tr('err_dup'),'error'); return; }
+      if (snap.exists()) { showRegMsg(tr('err_dup'),'info'); return; }
     }
 
     const nowIso = new Date().toISOString();
@@ -535,7 +535,7 @@ window.registerClient = async () => {
       showToast('Conta criada! Bem-vindo(a) 🎉');
     }
   } catch(e) {
-    if (e && e.message === 'DUP') showRegMsg(tr('err_dup'),'error');
+    if (e && e.message === 'DUP') showRegMsg(tr('err_dup'),'info');
     else { showRegMsg(tr('err_generic'),'error'); console.error(e); }
   } finally {
     registering = false;
@@ -1843,7 +1843,6 @@ window.showToast = (msg) => {
       <p class="cp-tip" data-i18n="cp_tip"></p>
     </div>
     <div id="cp-msg" class="msg info" style="display:none"></div>
-    <button class="btn btn-ghost" style="margin-top:18px" onclick="notYou()" data-i18n="cp_not_you">Não é você? Cadastrar outro número</button>
   </div>
 </div>
 
