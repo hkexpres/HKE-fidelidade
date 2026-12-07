@@ -6,10 +6,19 @@
 <title>HKE Fidelidade</title>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@700;900&family=DM+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
 
+<script>
+  // ════════════════════════════════════════════════════════════
+  // MODO_CADASTRO = true  → a página mostra SÓ o cadastro + cupom de boas-vindas.
+  //                          O programa de selos fica oculto (o código continua aqui).
+  // MODO_CADASTRO = false → volta o programa de fidelidade completo, como antes.
+  // ════════════════════════════════════════════════════════════
+  window.MODO_CADASTRO = true;
+</script>
+
 <!-- Firebase SDK -->
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.11.0/firebase-app.js";
-import { getFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, updateDoc, query, where, serverTimestamp }
+import { getFirestore, doc, getDoc, setDoc, collection, getDocs, addDoc, updateDoc, query, where, serverTimestamp, runTransaction }
   from "https://www.gstatic.com/firebasejs/10.11.0/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -34,6 +43,306 @@ let clientsShowAll = false;
 let currentGeneratedCode = null;
 
 // ══════════════════════════════════
+// MODO CADASTRO (só cadastro + cupom) — flag lives in <head>
+// ══════════════════════════════════
+const MODO_CADASTRO = window.MODO_CADASTRO === true;
+const HKE_WA = '558487068744';
+const URL_PARAMS = new URLSearchParams(location.search);
+// Origin of the sign-up, from the flyer link: ?origem=condominio / ?origem=pousada (none → "direto")
+const ORIGEM = (() => {
+  const raw = (URL_PARAMS.get('origem') || '').toLowerCase()
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9_-]/g, '').slice(0, 30);
+  return raw || 'direto';
+})();
+
+// WhatsApp link that keeps accents/emojis intact (the old short link was garbling them)
+const waLink = (text) => 'https://api.whatsapp.com/send?phone=' + HKE_WA + '&text=' + encodeURIComponent(text);
+
+// Percentage of the welcome coupon, read from the admin setting ("10% de desconto" → "10")
+function PCT() {
+  const m = String((typeof appSettings !== 'undefined' && appSettings.welcomeValue) || '').match(/(\d+)\s*%/);
+  return m ? m[1] : '10';
+}
+
+const esc = (v) => String(v == null ? '' : v).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+const cleanText = (v, max) => String(v || '').replace(/[<>"`\\]/g, '').replace(/'/g, '’').replace(/\s+/g, ' ').trim().slice(0, max);
+const tsMillis = (ts) => ts?.toMillis ? ts.toMillis() : (ts ? new Date(ts).getTime() || 0 : 0);
+
+// ══════════════════════════════════
+// IDIOMA (PT / ES)
+// ══════════════════════════════════
+const I18N = {
+  pt: {
+    hero_sub: 'na sua 1ª compra',
+    hero_channels: 'Pedidos pelo WhatsApp ou cardápio digital',
+    hero_extra: '<strong>E mais:</strong> promoções da semana e cupons especiais (tipo <strong>CARNAVAL10</strong>) só para clientes cadastrados.',
+    lbl_name: 'Nome', ph_name: 'Ex: Marina',
+    lbl_lastname: 'Sobrenome', ph_lastname: 'Ex: Silva',
+    lbl_phone: 'WhatsApp',
+    lbl_city: 'Cidade onde você mora (opcional)', ph_city: 'Ex: Natal',
+    terms_html: 'Li e aceito os <a onclick="showTerms()">Termos e Condições</a> e a Política de Privacidade (LGPD).',
+    promos_lbl: 'Quero receber promoções e cupons exclusivos pelo WhatsApp (opcional)',
+    btn_submit: 'Quero meu cupom →',
+    country_other: 'Outro',
+    ph_phone_other: '+ código do país + número',
+    err_name: 'Digite seu nome', err_lastname: 'Digite seu sobrenome',
+    err_phone: 'Digite um WhatsApp válido',
+    err_phone_br: 'Digite DDD + número. Ex: 84 99999-9999',
+    err_terms: 'Você precisa aceitar os Termos e Condições para continuar',
+    err_dup: 'Este número já está cadastrado. Se perdeu seu código, fale com a gente pelo WhatsApp.',
+    err_generic: 'Erro ao cadastrar. Verifique sua conexão e tente novamente.',
+    saving: 'Gerando seu cupom...',
+    loading: 'Carregando...',
+    cp_hello: 'Olá, {name}!',
+    cp_title: 'Seu cupom de boas-vindas',
+    cp_benefit: '{pct}% OFF na sua 1ª compra',
+    cp_how: 'Como usar',
+    cp_conditions: '<li>Faça seu pedido pelo <strong>WhatsApp</strong> ou pelo <strong>cardápio digital</strong> e informe este código.</li><li>Válido só na <strong>primeira compra</strong>. Não vale no iFood.</li><li>O pedido tem que ser feito pelo <strong>WhatsApp cadastrado</strong>: {phone}</li><li>Uso único, válido por 30 dias.</li>',
+    btn_order: 'Pedir agora pelo WhatsApp',
+    btn_copy: 'Copiar código',
+    copied: 'Código copiado ✓',
+    cp_tip: 'Dica: tire um print desta tela. Seu cupom também fica salvo neste link.',
+    cp_not_you: 'Não é você? Cadastrar outro número',
+    cp_used: 'Este cupom já foi utilizado. Obrigado por pedir com a gente! 🥡',
+    cp_none: 'Não encontramos um cupom ativo para este número. Fale com a gente pelo WhatsApp.',
+    wa_msg: 'Olá, Hong Kong Express! Quero fazer meu pedido usando meu cupom de boas-vindas.\n\n*Cupom:* {code} ({pct}% OFF na 1ª compra)\n*Nome:* {name}\n*WhatsApp cadastrado:* {phone}\n*Origem do cadastro:* {origem}',
+    terms_title: 'Termos e Condições', terms_ok: 'Entendi ✓',
+  },
+  es: {
+    hero_sub: 'en tu 1ª compra',
+    hero_channels: 'Pedidos por WhatsApp o menú digital',
+    hero_extra: '<strong>Y además:</strong> promociones de la semana y cupones especiales (tipo <strong>CARNAVAL10</strong>) solo para clientes registrados.',
+    lbl_name: 'Nombre', ph_name: 'Ej: Lucía',
+    lbl_lastname: 'Apellido', ph_lastname: 'Ej: García',
+    lbl_phone: 'WhatsApp',
+    lbl_city: 'Ciudad donde vives (opcional)', ph_city: 'Ej: Buenos Aires',
+    terms_html: 'Leí y acepto los <a onclick="showTerms()">Términos y Condiciones</a> y la Política de Privacidad (LGPD).',
+    promos_lbl: 'Quiero recibir promociones y cupones exclusivos por WhatsApp (opcional)',
+    btn_submit: 'Quiero mi cupón →',
+    country_other: 'Otro',
+    ph_phone_other: '+ código de país + número',
+    err_name: 'Escribe tu nombre', err_lastname: 'Escribe tu apellido',
+    err_phone: 'Escribe un WhatsApp válido',
+    err_phone_br: 'Escribe DDD + número. Ej: 84 99999-9999',
+    err_terms: 'Tienes que aceptar los Términos y Condiciones para continuar',
+    err_dup: 'Este número ya está registrado. Si perdiste tu código, escríbenos por WhatsApp.',
+    err_generic: 'Error al registrarte. Revisa tu conexión e inténtalo de nuevo.',
+    saving: 'Generando tu cupón...',
+    loading: 'Cargando...',
+    cp_hello: '¡Hola, {name}!',
+    cp_title: 'Tu cupón de bienvenida',
+    cp_benefit: '{pct}% OFF en tu 1ª compra',
+    cp_how: 'Cómo usarlo',
+    cp_conditions: '<li>Haz tu pedido por <strong>WhatsApp</strong> o por el <strong>menú digital</strong> e informa este código.</li><li>Válido solo en la <strong>primera compra</strong>. No vale en iFood.</li><li>El pedido tiene que hacerse desde el <strong>WhatsApp registrado</strong>: {phone}</li><li>Uso único, válido por 30 días.</li>',
+    btn_order: 'Pedir ahora por WhatsApp',
+    btn_copy: 'Copiar código',
+    copied: 'Código copiado ✓',
+    cp_tip: 'Tip: haz una captura de pantalla. Tu cupón también queda guardado en este enlace.',
+    cp_not_you: '¿No eres tú? Registrar otro número',
+    cp_used: 'Este cupón ya fue utilizado. ¡Gracias por pedir con nosotros! 🥡',
+    cp_none: 'No encontramos un cupón activo para este número. Escríbenos por WhatsApp.',
+    wa_msg: '¡Hola, Hong Kong Express! Quiero hacer mi pedido usando mi cupón de bienvenida.\n\n*Cupón:* {code} ({pct}% OFF en la 1ª compra)\n*Nombre:* {name}\n*WhatsApp registrado:* {phone}\n*Origen del registro:* {origem}',
+    terms_title: 'Términos y Condiciones', terms_ok: 'Entendido ✓',
+  }
+};
+let LANG = (() => {
+  const p = (URL_PARAMS.get('lang') || '').toLowerCase();
+  if (p === 'es' || p === 'pt') return p;
+  const saved = localStorage.getItem('hke_lang');
+  if (saved === 'es' || saved === 'pt') return saved;
+  return (navigator.language || '').toLowerCase().startsWith('es') ? 'es' : 'pt';
+})();
+function tr(key, vars) {
+  let txt = (I18N[LANG] && I18N[LANG][key]) ?? I18N.pt[key] ?? key;
+  if (vars) Object.keys(vars).forEach(k => { txt = txt.split('{' + k + '}').join(vars[k]); });
+  return txt;
+}
+function applyLang() {
+  document.documentElement.lang = LANG === 'es' ? 'es' : 'pt-BR';
+  document.querySelectorAll('[data-i18n]').forEach(el => { el.textContent = tr(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-html]').forEach(el => { el.innerHTML = tr(el.dataset.i18nHtml); });
+  document.querySelectorAll('[data-i18n-ph]').forEach(el => { el.placeholder = tr(el.dataset.i18nPh); });
+  document.querySelectorAll('.lang-toggle button').forEach(b => b.classList.toggle('active', b.dataset.lang === LANG));
+  document.querySelectorAll('.pct-val').forEach(el => { el.textContent = PCT(); });
+  document.querySelectorAll('.terms-lang').forEach(el => { el.style.display = el.dataset.lang === LANG ? 'block' : 'none'; });
+  const other = document.querySelector('#reg-country option[value="other"]');
+  if (other) other.textContent = '🌎 ' + tr('country_other');
+  if (window.onCountryChange) onCountryChange();
+  fillCouponTexts();
+}
+window.setLang = (l) => { LANG = l; localStorage.setItem('hke_lang', l); applyLang(); };
+
+// ══════════════════════════════════
+// TELEFONE: país + normalização (um cupom por número)
+// ══════════════════════════════════
+const COUNTRIES = [
+  { c:'55',  f:'🇧🇷', n:'Brasil +55',     ph:'84 99999-9999' },
+  { c:'54',  f:'🇦🇷', n:'Argentina +54',  ph:'11 2345-6789' },
+  { c:'56',  f:'🇨🇱', n:'Chile +56',      ph:'9 1234 5678' },
+  { c:'598', f:'🇺🇾', n:'Uruguay +598',   ph:'94 123 456' },
+  { c:'595', f:'🇵🇾', n:'Paraguay +595',  ph:'981 123 456' },
+  { c:'34',  f:'🇪🇸', n:'España +34',     ph:'612 34 56 78' },
+  { c:'other', f:'🌎', n:'Outro',          ph:'' },
+];
+
+// Returns { id, cc, display } or null if invalid. Brazilian numbers keep the
+// historic format (DDD + number, no 55) so existing clients still match.
+function normalizePhone(country, raw) {
+  let d = String(raw || '').replace(/\D/g, '').replace(/^0+/, '');
+  if (country === 'other') {
+    if ((d.length === 12 || d.length === 13) && d.startsWith('55')) return normalizePhone('55', d);
+    for (const k of ['54','56','598','595','34']) {
+      if (d.startsWith(k) && d.length - k.length >= 8) return normalizePhone(k, d.slice(k.length));
+    }
+    if (d.length < 10 || d.length > 15) return null;
+    return { id: d, cc: '', display: '+' + d };
+  }
+  if (country === '55') {
+    if ((d.length === 12 || d.length === 13) && d.startsWith('55')) d = d.slice(2);
+    if (d.length === 10 && /[6-9]/.test(d[2])) d = d.slice(0, 2) + '9' + d.slice(2); // celular sem o 9
+    if (!/^[1-9][1-9]/.test(d)) return null;
+    if (!(d.length === 11 && d[2] === '9') && d.length !== 10) return null;
+    const local = d.length === 11 ? d.slice(2, 7) + '-' + d.slice(7) : d.slice(2, 6) + '-' + d.slice(6);
+    return { id: d, cc: '55', display: '+55 ' + d.slice(0, 2) + ' ' + local };
+  }
+  if (d.startsWith(country) && d.length - country.length >= 8) d = d.slice(country.length);
+  d = d.replace(/^0+/, '');
+  if (country === '54') {                         // Argentina: WhatsApp uses 54 9 + area + number
+    if (d.length === 11 && d.startsWith('9')) d = d.slice(1);
+    if (d.length !== 10) return null;
+    d = '9' + d;
+  }
+  if (d.length < 8 || d.length > 12) return null;
+  return { id: country + d, cc: country, display: '+' + country + ' ' + d };
+}
+// Other ways the same number may already be stored
+function phoneVariants(n) {
+  const v = new Set([n.id]);
+  if (n.cc === '55') {
+    v.add('55' + n.id);
+    if (n.id.length === 11) { const no9 = n.id.slice(0, 2) + n.id.slice(3); v.add(no9); v.add('55' + no9); }
+  }
+  return [...v];
+}
+
+window.onCountryChange = () => {
+  const sel = document.getElementById('reg-country');
+  const inp = document.getElementById('reg-phone');
+  if (!sel || !inp) return;
+  const c = COUNTRIES.find(x => x.c === sel.value);
+  inp.placeholder = sel.value === 'other' ? tr('ph_phone_other') : (c ? c.ph : '');
+};
+
+function initRegisterUI() {
+  const sel = document.getElementById('reg-country');
+  if (sel && !sel.options.length) {
+    sel.innerHTML = COUNTRIES.map(c => `<option value="${c.c}">${c.f} ${c.n}</option>`).join('');
+    sel.value = LANG === 'es' ? '54' : '55';
+  }
+  const logo = document.querySelector('.logo-img.main');
+  document.querySelectorAll('.reg-logo').forEach(img => { if (logo) img.src = logo.src; });
+}
+
+// ══════════════════════════════════
+// TELA DO CUPOM
+// ══════════════════════════════════
+let couponState = null; // { client, coupon }
+
+async function renderCoupon() {
+  if (!currentUser) return;
+  const msg = document.getElementById('cp-msg');
+  document.getElementById('cp-active').style.display = 'none';
+  msg.style.display = 'block'; msg.className = 'msg info'; msg.textContent = tr('loading');
+  couponState = null;
+  try {
+    const snap = await getDoc(doc(db, 'clients', currentUser.phone));
+    if (!snap.exists()) { couponState = { client: null, coupon: null }; }
+    else {
+      const client = snap.data();
+      couponState = { client, coupon: (client.coupons || []).find(x => x.type === 'welcome') || null };
+    }
+    fillCouponTexts();
+  } catch (e) {
+    console.error(e);
+    msg.className = 'msg error'; msg.textContent = tr('err_generic');
+  }
+}
+
+function fillCouponTexts() {
+  const hello = document.getElementById('cp-hello');
+  if (!hello || !currentUser) return;
+  hello.textContent = tr('cp_hello', { name: (currentUser.name || '').split(' ')[0] });
+  if (!couponState) return;
+  const { client, coupon } = couponState;
+  const active = document.getElementById('cp-active');
+  const msg = document.getElementById('cp-msg');
+  if (!client || !coupon) {
+    active.style.display = 'none'; msg.style.display = 'block'; msg.className = 'msg error'; msg.textContent = tr('cp_none');
+  } else if (coupon.used) {
+    active.style.display = 'none'; msg.style.display = 'block'; msg.className = 'msg success'; msg.textContent = tr('cp_used');
+  } else {
+    msg.style.display = 'none';
+    active.style.display = 'block';
+    document.getElementById('cp-code').textContent = coupon.code;
+    document.getElementById('cp-benefit').textContent = tr('cp_benefit', { pct: PCT() });
+    document.getElementById('cp-conditions').innerHTML = tr('cp_conditions', { phone: esc(client.phoneDisplay || client.phone) });
+  }
+}
+
+window.orderWhatsApp = () => {
+  if (!couponState || !couponState.coupon) return;
+  const c = couponState.client, cp = couponState.coupon;
+  const text = tr('wa_msg', { code: cp.code, pct: PCT(), name: c.name, phone: c.phoneDisplay || c.phone, origem: c.origem || 'direto' });
+  window.open(waLink(text), '_blank');
+};
+
+window.copyCouponCode = () => {
+  const code = document.getElementById('cp-code').textContent;
+  const done = () => showToast(tr('copied'));
+  if (navigator.clipboard) navigator.clipboard.writeText(code).then(done).catch(() => fallbackCopy(code, done));
+  else fallbackCopy(code, done);
+};
+
+window.notYou = () => {
+  currentUser = null; couponState = null;
+  localStorage.removeItem('hke_user');
+  ['reg-name','reg-lastname','reg-phone','reg-city'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  ['reg-terms','reg-promos'].forEach(id => { const el = document.getElementById(id); if (el) el.checked = false; });
+  document.getElementById('reg-msg').className = 'msg hidden';
+  showView('view-register');
+};
+
+window.adminExit = () => {
+  if (!MODO_CADASTRO) { showView('view-home'); return; }
+  history.replaceState(null, '', location.pathname);
+  const saved = localStorage.getItem('hke_user');
+  if (saved) { currentUser = JSON.parse(saved); showView('view-coupon'); renderCoupon(); }
+  else showView('view-register');
+};
+
+// ══════════════════════════════════
+// ADMIN — origem / dados extras
+// ══════════════════════════════════
+function clientMeta(c) {
+  const parts = ['📍 ' + esc(c.origem || '—')];
+  if (c.cidade) parts.push('🏙 ' + esc(c.cidade));
+  if (c.idioma) parts.push(esc(c.idioma.toUpperCase()));
+  if (c.aceitaPromos) parts.push('✓ promos');
+  return parts.join(' · ');
+}
+function renderOrigemStats() {
+  const el = document.getElementById('stat-origens');
+  if (!el) return;
+  const counts = {};
+  allClientsCache.forEach(c => { const o = c.origem || 'sem origem'; counts[o] = (counts[o] || 0) + 1; });
+  const promos = allClientsCache.filter(c => c.aceitaPromos).length;
+  el.innerHTML = Object.entries(counts).sort((a, b) => b[1] - a[1])
+    .map(([o, n]) => `<span class="origem-chip">${esc(o)}: <strong>${n}</strong></span>`).join('')
+    + `<span class="origem-chip">aceitam promos: <strong>${promos}</strong></span>`;
+}
+
+// ══════════════════════════════════
 // VIEWS
 // ══════════════════════════════════
 window.showView = (id) => {
@@ -46,6 +355,24 @@ window.showView = (id) => {
 // LOGO INJECT
 // ══════════════════════════════════
 document.addEventListener('DOMContentLoaded', async () => {
+  initRegisterUI();
+  applyLang();
+  if (MODO_CADASTRO) {
+    // Cadastro mode: QR → straight to the sign-up form (or the saved coupon)
+    const saved = localStorage.getItem('hke_user');
+    if (URL_PARAMS.has('admin')) {
+      showAdminLogin();
+    } else if (saved) {
+      currentUser = JSON.parse(saved);
+      showView('view-coupon');
+      renderCoupon();
+    } else {
+      showView('view-register');
+    }
+    await loadSettings();
+    applyLang();
+    return;
+  }
   // 1. Load settings from Firebase FIRST — this drives all UI text
   await loadSettings();
   // 2. Auto-login
@@ -63,7 +390,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 let appSettings = {
   stampsToWin: 5,
   welcomeEnabled: true,
-  welcomeValue: '15% de desconto',
+  welcomeValue: '10% de desconto',
   loyaltyValue: '50% de desconto ou 8 gyozas grátis',
 };
 
@@ -88,7 +415,7 @@ function updateHomeUI() {
 }
 function _updateHomeUI() {
   const loyaltyVal = appSettings.loyaltyValue || '50% de desconto ou 8 gyozas grátis';
-  const welcomeVal = appSettings.welcomeValue || '15% de desconto';
+  const welcomeVal = appSettings.welcomeValue || '10% de desconto';
   const stampsN = STAMPS_TO_WIN || 5;
 
   // Home — loyalty benefit text
@@ -131,49 +458,75 @@ function formatBenefit(type, value) {
 // ══════════════════════════════════
 // REGISTER
 // ══════════════════════════════════
+let registering = false;
 window.registerClient = async () => {
-  const firstName = document.getElementById('reg-name').value.trim();
-  const lastName = document.getElementById('reg-lastname').value.trim();
+  if (registering) return;
+  const firstName = cleanText(document.getElementById('reg-name').value, 40);
+  const lastName = cleanText(document.getElementById('reg-lastname').value, 40);
   const name = (firstName + ' ' + lastName).trim();
-  const phone = document.getElementById('reg-phone').value.replace(/\D/g,'');
+  const country = document.getElementById('reg-country').value;
+  const norm = normalizePhone(country, document.getElementById('reg-phone').value);
+  const cidade = cleanText(document.getElementById('reg-city').value, 60);
   const terms = document.getElementById('reg-terms').checked;
+  const aceitaPromos = document.getElementById('reg-promos').checked;
 
-  if (!firstName || firstName.length < 2) { showRegMsg('Digite seu nome','error'); return; }
-  if (!lastName || lastName.length < 2) { showRegMsg('Digite seu sobrenome','error'); return; }
-  if (!phone || phone.length < 8) { showRegMsg('Digite um WhatsApp válido','error'); return; }
-  if (!terms) { showRegMsg('Você precisa aceitar os Termos e Condições para continuar','error'); return; }
+  if (!firstName || firstName.length < 2) { showRegMsg(tr('err_name'),'error'); return; }
+  if (!lastName || lastName.length < 2) { showRegMsg(tr('err_lastname'),'error'); return; }
+  if (!norm) { showRegMsg(tr(country === '55' ? 'err_phone_br' : 'err_phone'),'error'); return; }
+  if (!terms) { showRegMsg(tr('err_terms'),'error'); return; }
 
-  showRegMsg('Cadastrando...','info');
+  registering = true;
+  const btn = document.getElementById('reg-submit');
+  if (btn) btn.disabled = true;
+  showRegMsg(tr('saving'),'info');
 
   try {
-    const ref = doc(db, 'clients', phone);
-    const snap = await getDoc(ref);
-    if (snap.exists()) { showRegMsg('Este número já tem conta — faça login','error'); return; }
+    // 1) The same number may already exist written another way (with 55, without the 9…)
+    for (const v of phoneVariants(norm)) {
+      const snap = await getDoc(doc(db, 'clients', v));
+      if (snap.exists()) { showRegMsg(tr('err_dup'),'error'); return; }
+    }
 
+    const nowIso = new Date().toISOString();
     const clientData = {
-      name, phone, stamps: 0,
-      coupons: [], createdAt: serverTimestamp(),
-      termsAccepted: true, termsAcceptedAt: new Date().toISOString()
+      name, phone: norm.id, phoneDisplay: norm.display, countryCode: norm.cc,
+      stamps: 0, coupons: [], createdAt: serverTimestamp(),
+      termsAccepted: true, termsAcceptedAt: nowIso,
+      origem: ORIGEM, idioma: LANG, cidade,
+      aceitaPromos, aceitaPromosAt: aceitaPromos ? nowIso : null,
     };
-    // Generate welcome coupon immediately on register
-    // Check if welcome benefit is enabled
     const welcomeEnabled = appSettings.welcomeEnabled !== false;
     let welcomeCode = null;
     if (welcomeEnabled) {
       welcomeCode = 'BV' + Math.random().toString(36).substr(2,5).toUpperCase();
-      const benefitLabel = formatBenefit(null, appSettings.welcomeValue);
-      clientData.coupons = [{ 
-        code: welcomeCode, used: false, type: 'welcome', 
-        discount: benefitLabel,
-        createdAt: new Date().toISOString() 
+      clientData.coupons = [{
+        code: welcomeCode, used: false, type: 'welcome',
+        discount: formatBenefit(null, appSettings.welcomeValue),
+        createdAt: nowIso
       }];
-    } else {
-      clientData.coupons = [];
     }
     clientData.welcomeCouponPending = false;
-    await setDoc(ref, clientData);
-    currentUser = { name, phone };
+
+    // 2) Create only if it does not exist (atomic: a double tap cannot create two coupons)
+    const ref = doc(db, 'clients', norm.id);
+    await runTransaction(db, async (tx) => {
+      const s = await tx.get(ref);
+      if (s.exists()) throw new Error('DUP');
+      tx.set(ref, clientData);
+    });
+
+    currentUser = { name, phone: norm.id };
     localStorage.setItem('hke_user', JSON.stringify(currentUser));
+    document.getElementById('reg-msg').className = 'msg hidden';
+
+    if (MODO_CADASTRO) {
+      couponState = { client: { ...clientData }, coupon: clientData.coupons[0] || null };
+      showView('view-coupon');
+      fillCouponTexts();
+      return;
+    }
+
+    // Programa de fidelidade completo (MODO_CADASTRO = false): fluxo antigo
     renderCard();
     showView('view-card');
     if (welcomeEnabled && welcomeCode) {
@@ -183,19 +536,12 @@ window.registerClient = async () => {
     } else {
       showToast('Conta criada! Bem-vindo(a) 🎉');
     }
-    const benefitLabelAdmin = welcomeEnabled ? formatBenefit(null, appSettings.welcomeValue) : 'sem cupom';
-    const adminMsg = encodeURIComponent(
-      '🆕 *Novo cliente cadastrado no HKE Fidelidade*\n\n' +
-      '👤 Nome: ' + name + '\n' +
-      '📱 WhatsApp: ' + phone + (welcomeCode ? '\n🎁 Cupom: *' + welcomeCode + '* (' + benefitLabelAdmin + ')' : '\nℹ️ Sem cupom de boas-vindas') + '\n\n' +
-      '⚠️ Aplique o desconto SOMENTE se o pedido for feito pelo número acima.'
-    );
-    setTimeout(() => {
-      window.open('https://wa.me/558487068744?text=' + adminMsg, '_blank');
-    }, 1500);
   } catch(e) {
-    showRegMsg('Erro ao cadastrar. Tente novamente.','error');
-    console.error(e);
+    if (e && e.message === 'DUP') showRegMsg(tr('err_dup'),'error');
+    else { showRegMsg(tr('err_generic'),'error'); console.error(e); }
+  } finally {
+    registering = false;
+    if (btn) btn.disabled = false;
   }
 };
 
@@ -376,7 +722,7 @@ window.redeemCode = async () => {
         '➡️ Acesse o painel admin para queimar o cupom após aplicar o benefício.'
       );
       setTimeout(() => {
-        window.open('https://wa.me/558487068744?text=' + adminMsg2, '_blank');
+        window.open(waLink(decodeURIComponent(adminMsg2)), '_blank');
       }, 2000);
     } else {
       // Save stamp log entry (non-blocking — stamp works even if log fails)
@@ -401,17 +747,17 @@ window.copyLoyaltyCode = () => {
   const code = document.getElementById('coupon-code-val').textContent;
   const loyaltyBenefitText = appSettings.loyaltyValue || '50% de desconto ou 8 gyozas grátis';
   const msg = '🥡 *Hong Kong Express*\nOlá! Completei meus 5 selos e quero resgatar meu prêmio!\n\n🏆 Meu código: *' + code + '*\n\n📲 Número cadastrado: ' + (currentUser ? currentUser.phone : '') + '\n\nBenefício: ' + loyaltyBenefitText + ' 🎉';
-  const done = () => window.open('https://wa.me/558487068744?text=' + encodeURIComponent(msg), '_blank');
+  const done = () => window.open(waLink(msg), '_blank');
   if (navigator.clipboard) navigator.clipboard.writeText(msg).then(done).catch(done);
   else done();
 };
 
 window.copyWelcomeCode = () => {
   const code = document.getElementById('welcome-code-val').textContent;
-  const welcomeBenefitText = appSettings.welcomeValue || '15% de desconto';
+  const welcomeBenefitText = appSettings.welcomeValue || '10% de desconto';
   const msg = '🥡 *Hong Kong Express*\nOlá! Me cadastrei no programa de fidelidade e quero usar meu cupom de boas-vindas.\n\n🎁 Meu código: *' + code + '*\n\n📲 Número cadastrado: ' + (currentUser ? currentUser.phone : '') + '\n\nBenefício: ' + welcomeBenefitText + ' 😊';
   const done = () => {
-    window.open('https://wa.me/558487068744?text=' + encodeURIComponent(msg), '_blank');
+    window.open(waLink(msg), '_blank');
     document.getElementById('modal-welcome').classList.remove('show');
   };
   if (navigator.clipboard) navigator.clipboard.writeText(msg).then(done).catch(done);
@@ -548,6 +894,12 @@ async function renderAdminPanel() {
 
     document.getElementById('stat-clients').textContent = allClientsCache.length;
     document.getElementById('stat-codes').textContent = codesSnap.size;
+    if (MODO_CADASTRO) {
+      const usedWelcome = allClientsCache.filter(c => (c.coupons||[]).some(cp => cp.type==='welcome' && cp.used)).length;
+      document.getElementById('stat-codes').textContent = usedWelcome;
+      document.getElementById('stat-codes-label').textContent = 'Cupons usados';
+    }
+    renderOrigemStats();
 
     renderClientsList();
   } catch(e) { console.error(e); }
@@ -565,7 +917,9 @@ function renderClientsListWith(clients) {
     if (countEl) countEl.textContent = '';
     return; 
   }
-  const sorted = [...clients].sort((a,b) => (b.stamps||0) - (a.stamps||0));
+  const sorted = MODO_CADASTRO
+    ? [...clients].sort((a,b) => tsMillis(b.createdAt) - tsMillis(a.createdAt))
+    : [...clients].sort((a,b) => (b.stamps||0) - (a.stamps||0));
   const visible = sorted; // scroll handles visibility now
 
   let html = visible.map(c => {
@@ -580,14 +934,14 @@ function renderClientsListWith(clients) {
 
     let welcomeTag = '';
     if (pendingWelcome) {
-      welcomeTag = `<button class="btn-activate-coupon" onclick="activateWelcomeCoupon('${c.phone}','${c.name}')">✦ Liberar 15% OFF</button>`;
+      welcomeTag = `<button class="btn-activate-coupon" onclick="activateWelcomeCoupon('${c.phone}','${c.name}')">✦ Liberar ${PCT()}% OFF</button>`;
     } else if (welcomeActive) {
       welcomeTag = `<div style="display:flex;align-items:center;gap:6px;margin-top:4px;flex-wrap:wrap">
           <span style="font-size:10px;color:#5DC870;background:rgba(93,200,112,.1);border:1px solid rgba(93,200,112,.2);border-radius:5px;padding:2px 8px">✓ Boas-vindas: <strong>${welcomeActive.code}</strong></span>
-          <button class="btn-burn-coupon" onclick="burnCoupon('${c.phone}','${c.name}','${welcomeActive.code}','15% OFF')">🔥 Queimar</button>
+          <button class="btn-burn-coupon" onclick="burnCoupon('${c.phone}','${c.name}','${welcomeActive.code}','${PCT()}% OFF')">🔥 Queimar</button>
         </div>`;
     } else if (welcomeUsed) {
-      welcomeTag = `<span style="font-size:10px;color:var(--gray2)">✓ 15% OFF utilizado</span>`;
+      welcomeTag = `<span style="font-size:10px;color:var(--gray2)">✓ ${PCT()}% OFF utilizado</span>`;
     }
 
     let loyaltyTag = '';
@@ -604,10 +958,11 @@ function renderClientsListWith(clients) {
       <div style="flex:1">
         <div class="client-name client-link" onclick="showClientProfile('${c.phone}')">${c.name} <span style="font-size:10px;color:var(--gray)">↗</span></div>
         <div class="client-phone">${c.phone}</div>
+        <div class="client-meta">${clientMeta(c)}</div>
         ${welcomeTag}
         ${loyaltyTag}
       </div>
-      <div class="client-stamps">${dots}</div>
+      <div class="client-stamps loyalty-only">${dots}</div>
     </div>`;
   }).join('');
 
@@ -634,7 +989,7 @@ window.showClientProfile = async (phone) => {
     // Build coupon history
     const couponHistory = coupons.length > 0
       ? coupons.map(cp => {
-          const type = cp.type === 'welcome' ? '15% OFF boas-vindas' : '🏆 Prêmio 50%/Gyozas';
+          const type = cp.type === 'welcome' ? PCT() + '% OFF boas-vindas' : '🏆 Prêmio 50%/Gyozas';
           const status = cp.used
             ? `<span style="color:var(--gray2)">✓ Utilizado em ${cp.usedAt ? new Date(cp.usedAt).toLocaleString('pt-BR') : 'N/A'}</span>`
             : `<span style="color:#5DC870">● Ativo</span>`;
@@ -664,7 +1019,7 @@ window.showClientProfile = async (phone) => {
         <div style="font-size:13px;color:var(--gray);margin-top:4px">${c.phone}</div>
       </div>
 
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:20px">
+      <div class="loyalty-only" style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:20px">
         <div style="background:var(--black);border-radius:10px;padding:12px;text-align:center;border:1px solid rgba(255,255,255,.06)">
           <div style="font-size:24px;font-weight:700;color:var(--yellow);font-family:'Noto Serif SC',serif">${c.stamps||0}</div>
           <div style="font-size:10px;color:var(--gray);text-transform:uppercase;letter-spacing:1px;margin-top:2px">Selos atuais</div>
@@ -680,6 +1035,12 @@ window.showClientProfile = async (phone) => {
         <div style="font-size:11px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase;color:var(--gray);margin-bottom:10px">Cadastro</div>
         <div style="font-size:13px;color:#AAA">${createdDate}</div>
         <div style="font-size:11px;color:var(--gray);margin-top:4px">T&C aceitos: ${c.termsAccepted ? '✓ Sim' : '—'}</div>
+        <div style="font-size:12px;color:#AAA;margin-top:10px;line-height:1.7">
+          Origem: <strong style="color:var(--yellow)">${esc(c.origem || '—')}</strong><br>
+          Cidade: ${esc(c.cidade || '—')}<br>
+          Idioma: ${esc((c.idioma || '—').toUpperCase())}<br>
+          Aceita promos por WhatsApp: ${c.aceitaPromos ? '✓ Sim' : 'Não'}
+        </div>
       </div>
 
       <div style="margin-top:16px">
@@ -864,11 +1225,14 @@ window.filterClients = (query) => {
 // ══════════════════════════════════
 window.exportExcel = () => {
   if (allClientsCache.length === 0) { showToast('Sem clientes para exportar'); return; }
-  let csv = 'Nome,WhatsApp,Selos,Cupom Ativo,Data Cadastro\n';
+  const q = (v) => '"' + String(v == null ? '' : v).replace(/"/g, '""') + '"';
+  let csv = 'Nome,WhatsApp,Origem,Cidade,Idioma,Aceita promos,Cupom boas-vindas,Cupom usado,Selos,Data Cadastro\n';
   allClientsCache.forEach(c => {
-    const hasCoupon = (c.coupons||[]).some(cp=>!cp.used) ? 'Sim' : 'Não';
+    const wc = (c.coupons||[]).find(cp => cp.type === 'welcome');
     const date = c.createdAt?.toDate ? c.createdAt.toDate().toLocaleDateString('pt-BR') : 'N/A';
-    csv += `"${c.name}","${c.phone}",${c.stamps||0},${hasCoupon},${date}\n`;
+    csv += [q(c.name), q(c.phone), q(c.origem || ''), q(c.cidade || ''), q(c.idioma || ''),
+            q(c.aceitaPromos ? 'Sim' : 'Não'), q(wc ? wc.code : ''), q(wc ? (wc.used ? 'Sim' : 'Não') : ''),
+            c.stamps || 0, q(date)].join(',') + '\n';
   });
   const blob = new Blob(['\uFEFF'+csv], {type:'text/csv;charset=utf-8'});
   const url = URL.createObjectURL(blob);
@@ -923,7 +1287,7 @@ window.lookupAndBurnCode = async () => {
       msgEl.textContent = 'Código não encontrado ou já foi utilizado.'; msgEl.className = 'msg error'; return;
     }
 
-    const label = foundCoupon.type === 'welcome' ? '15% OFF (boas-vindas)' : 'Prêmio 50% / Gyozas';
+    const label = foundCoupon.type === 'welcome' ? PCT() + '% OFF (boas-vindas)' : 'Prêmio 50% / Gyozas';
     const confirmed = confirm(
       '✅ Código encontrado!\n\n' +
       '👤 Cliente: ' + foundClient.name + '\n' +
@@ -968,13 +1332,13 @@ window.burnCoupon = async (phone, name, code, label) => {
   } catch(e) { showToast('Erro ao queimar cupom'); console.error(e); }
 };
 // Keep old name as alias for compatibility
-window.burnWelcomeCoupon = (phone, name, code) => window.burnCoupon(phone, name, code, '15% OFF');
+window.burnWelcomeCoupon = (phone, name, code) => window.burnCoupon(phone, name, code, PCT() + '% OFF');
 
 // ══════════════════════════════════
 // ACTIVATE WELCOME COUPON
 // ══════════════════════════════════
 window.activateWelcomeCoupon = async (phone, name) => {
-  const wLabel = appSettings.welcomeValue || '15% de desconto';
+  const wLabel = appSettings.welcomeValue || '10% de desconto';
   if (!confirm('Liberar cupom de ' + wLabel + ' para ' + name + '?\nConfirme que este cliente já realizou o 1º pedido.')) return;
   try {
     const clientRef = doc(db,'clients',phone);
@@ -982,7 +1346,7 @@ window.activateWelcomeCoupon = async (phone, name) => {
     const client = snap.data();
     const coupons = client.coupons || [];
     const code = 'BV' + Math.random().toString(36).substr(2,5).toUpperCase();
-    coupons.push({ code, used:false, type:'welcome', discount:'15%', createdAt:new Date().toISOString() });
+    coupons.push({ code, used:false, type:'welcome', discount:PCT()+'%', createdAt:new Date().toISOString() });
     await updateDoc(clientRef, { coupons, welcomeCouponPending:false });
     showToast('Cupom ' + code + ' liberado para ' + name + ' ✓');
     renderAdminPanel();
@@ -1347,9 +1711,56 @@ window.showToast = (msg) => {
   @keyframes bounce { to{transform:scale(1.2) rotate(10deg)} }
   .celebration h2 { font-family:'Noto Serif SC',serif; font-size:26px; color:var(--yellow); margin-bottom:12px; text-shadow:0 0 20px rgba(245,224,64,.5); }
   .celebration p { color:var(--gray); font-size:15px; margin-bottom:28px; line-height:1.6; }
+
+  /* ═══ MODO CADASTRO ═══ */
+  body.modo-cadastro .loyalty-only { display:none !important; }
+  body.modo-cadastro #view-home.active { display:none; }
+
+  .reg-top { position:relative; min-height:64px; padding:16px 16px 0; display:flex; justify-content:flex-end; align-items:flex-start; }
+  .reg-top .back-btn { top:16px; }
+  .lang-toggle { display:flex; background:var(--black2); border:1px solid var(--gray2); border-radius:20px; padding:3px; gap:2px; }
+  .lang-toggle button { background:transparent; border:none; color:var(--gray); font-family:'DM Sans',sans-serif; font-size:13px; font-weight:700; padding:7px 14px; border-radius:16px; cursor:pointer; letter-spacing:1px; }
+  .lang-toggle button.active { background:var(--yellow); color:var(--black); }
+
+  #view-register .form-body { padding-top:0; }
+  .reg-hero { text-align:center; margin-bottom:22px; }
+  .logo-img.reg-logo { width:104px; height:104px; object-fit:contain; filter:drop-shadow(0 0 16px rgba(240,80,80,.45)); margin-bottom:10px; }
+  .reg-hero-pct { font-family:'Noto Serif SC',serif; font-size:46px; font-weight:900; color:var(--yellow); line-height:1; text-shadow:0 0 22px rgba(245,224,64,.45); }
+  .reg-hero-sub { font-size:18px; font-weight:700; color:var(--white); margin-top:6px; }
+  .reg-hero-channels { font-size:13px; color:var(--gray); margin-top:6px; }
+  .reg-extra { margin-top:14px; font-size:13px; color:#CCC; line-height:1.55; background:linear-gradient(135deg,rgba(245,224,64,.10),rgba(240,80,80,.06)); border:1px solid rgba(245,224,64,.25); border-radius:12px; padding:12px 14px; }
+  .reg-extra strong { color:var(--yellow); }
+  .reg-two { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .phone-row { display:flex; gap:8px; }
+  .phone-row select { flex:0 0 auto; max-width:46%; padding:13px 8px; border:1.5px solid var(--gray2); border-radius:12px; background:var(--black3); color:var(--white); font-family:'DM Sans',sans-serif; font-size:14px; outline:none; }
+  .phone-row select:focus { border-color:var(--red); }
+  .phone-row input { flex:1; min-width:0; }
+  .terms-row.optional { border-style:dashed; }
+  #reg-submit:disabled { opacity:.6; cursor:wait; }
+
+  /* COUPON VIEW */
+  .coupon-view { text-align:center; padding-top:0; }
+  .cp-hello { font-family:'Noto Serif SC',serif; font-size:22px; color:var(--white); margin-bottom:16px; }
+  .cp-box { background:linear-gradient(135deg,rgba(245,224,64,.15),rgba(245,224,64,.05)); border:1.5px dashed rgba(245,224,64,.55); border-radius:18px; padding:22px 16px; margin-bottom:16px; animation:pulseY 2.5s ease-in-out infinite; }
+  .cp-label { font-size:11px; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:var(--gray); margin-bottom:10px; }
+  .cp-code { font-size:34px; font-weight:700; letter-spacing:6px; color:var(--yellow); text-shadow:0 0 14px rgba(245,224,64,.5); user-select:all; }
+  .cp-benefit { font-size:16px; font-weight:700; color:var(--white); margin-top:10px; }
+  .cp-how { text-align:left; background:var(--black2); border:1px solid rgba(255,255,255,.06); border-radius:14px; padding:14px 16px; margin-top:16px; }
+  .cp-how h3 { font-size:11px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:var(--gray); margin-bottom:8px; }
+  .cp-how ul { padding-left:18px; font-size:13px; color:#BBB; line-height:1.6; }
+  .cp-how li { margin-bottom:4px; }
+  .cp-how strong { color:var(--white); }
+  .cp-tip { font-size:12px; color:var(--gray); margin-top:14px; line-height:1.5; }
+
+  /* ADMIN extras */
+  .client-meta { font-size:10px; color:var(--gray); margin-top:3px; }
+  .origens-row { display:flex; flex-wrap:wrap; gap:6px; margin:-6px 0 18px; }
+  .origem-chip { font-size:11px; color:#CCC; background:var(--black2); border:1px solid rgba(255,255,255,.08); border-radius:20px; padding:4px 10px; }
+  .origem-chip strong { color:var(--yellow); }
 </style>
 </head>
 <body>
+<script>if (window.MODO_CADASTRO) document.body.classList.add('modo-cadastro');</script>
 
 <!-- HOME -->
 <div id="view-home" class="view active">
@@ -1369,30 +1780,76 @@ window.showToast = (msg) => {
 
 <!-- REGISTER -->
 <div id="view-register" class="view">
-  <div class="top-bar">
-    <button class="back-btn" onclick="showView('view-home')">←</button>
-    <h1>Nova Conta</h1>
-    <p>Cadastre-se para acumular selos</p>
+  <div class="reg-top">
+    <button class="back-btn loyalty-only" onclick="showView('view-home')">←</button>
+    <div class="lang-toggle"><button data-lang="pt" onclick="setLang('pt')">PT</button><button data-lang="es" onclick="setLang('es')">ES</button></div>
   </div>
   <div class="form-body">
-    <div class="field-group">
-      <label>Nome</label>
-      <input type="text" id="reg-name" placeholder="Ex: Marina" autocomplete="off">
+    <div class="reg-hero">
+      <img class="logo-img reg-logo" alt="Hong Kong Express">
+      <div class="reg-hero-pct"><span class="pct-val">10</span>% OFF</div>
+      <div class="reg-hero-sub" data-i18n="hero_sub">na sua 1ª compra</div>
+      <div class="reg-hero-channels" data-i18n="hero_channels">Pedidos pelo WhatsApp ou cardápio digital</div>
+      <div class="reg-extra" data-i18n-html="hero_extra"></div>
+    </div>
+    <div class="reg-two">
+      <div class="field-group">
+        <label for="reg-name" data-i18n="lbl_name">Nome</label>
+        <input type="text" id="reg-name" data-i18n-ph="ph_name" placeholder="Ex: Marina" autocomplete="given-name" maxlength="40">
+      </div>
+      <div class="field-group">
+        <label for="reg-lastname" data-i18n="lbl_lastname">Sobrenome</label>
+        <input type="text" id="reg-lastname" data-i18n-ph="ph_lastname" placeholder="Ex: Silva" autocomplete="family-name" maxlength="40">
+      </div>
     </div>
     <div class="field-group">
-      <label>Sobrenome</label>
-      <input type="text" id="reg-lastname" placeholder="Ex: Silva" autocomplete="off">
+      <label for="reg-phone" data-i18n="lbl_phone">WhatsApp</label>
+      <div class="phone-row">
+        <select id="reg-country" onchange="onCountryChange()" aria-label="País"></select>
+        <input type="tel" id="reg-phone" placeholder="84 99999-9999" inputmode="numeric" autocomplete="tel-national">
+      </div>
     </div>
     <div class="field-group">
-      <label>WhatsApp (só números)</label>
-      <input type="tel" id="reg-phone" placeholder="84 99999-9999" inputmode="numeric">
+      <label for="reg-city" data-i18n="lbl_city">Cidade onde você mora (opcional)</label>
+      <input type="text" id="reg-city" data-i18n-ph="ph_city" placeholder="Ex: Natal" maxlength="60">
     </div>
     <div class="terms-row">
       <input type="checkbox" id="reg-terms">
-      <label for="reg-terms">Li e aceito os <a onclick="showTerms()">Termos e Condições</a> e a Política de Privacidade, incluindo o tratamento dos meus dados conforme a <strong>LGPD (Lei 13.709/2018)</strong>.</label>
+      <label for="reg-terms" data-i18n-html="terms_html"></label>
     </div>
-    <button class="btn btn-red" onclick="registerClient()">Criar meu cartão →</button>
+    <div class="terms-row optional">
+      <input type="checkbox" id="reg-promos">
+      <label for="reg-promos" data-i18n="promos_lbl">Quero receber promoções e cupons exclusivos pelo WhatsApp (opcional)</label>
+    </div>
+    <button class="btn btn-red" id="reg-submit" onclick="registerClient()" data-i18n="btn_submit">Quero meu cupom →</button>
     <div id="reg-msg" class="msg hidden"></div>
+  </div>
+</div>
+
+<!-- COUPON (modo cadastro) -->
+<div id="view-coupon" class="view">
+  <div class="reg-top">
+    <div class="lang-toggle"><button data-lang="pt" onclick="setLang('pt')">PT</button><button data-lang="es" onclick="setLang('es')">ES</button></div>
+  </div>
+  <div class="form-body coupon-view">
+    <img class="logo-img reg-logo" alt="Hong Kong Express">
+    <div class="cp-hello" id="cp-hello"></div>
+    <div id="cp-active" style="display:none">
+      <div class="cp-box">
+        <div class="cp-label" data-i18n="cp_title">Seu cupom de boas-vindas</div>
+        <div class="cp-code" id="cp-code">—</div>
+        <div class="cp-benefit" id="cp-benefit"></div>
+      </div>
+      <button class="btn btn-red" onclick="orderWhatsApp()" data-i18n="btn_order">Pedir agora pelo WhatsApp</button>
+      <button class="btn btn-outline-red" onclick="copyCouponCode()" data-i18n="btn_copy">Copiar código</button>
+      <div class="cp-how">
+        <h3 data-i18n="cp_how">Como usar</h3>
+        <ul id="cp-conditions"></ul>
+      </div>
+      <p class="cp-tip" data-i18n="cp_tip"></p>
+    </div>
+    <div id="cp-msg" class="msg info" style="display:none"></div>
+    <button class="btn btn-ghost" style="margin-top:18px" onclick="notYou()" data-i18n="cp_not_you">Não é você? Cadastrar outro número</button>
   </div>
 </div>
 
@@ -1408,7 +1865,7 @@ window.showToast = (msg) => {
     <div id="welcome-banner" class="welcome-banner" style="display:none">
       <div class="wb-left">
         <div class="wb-label">🎉 Cupom de boas-vindas</div>
-        <div class="wb-discount" id="wb-discount-val">15% OFF</div>
+        <div class="wb-discount" id="wb-discount-val">10% OFF</div>
         <div class="wb-sub">na sua primeira compra</div>
       </div>
       <div style="text-align:right">
@@ -1465,7 +1922,7 @@ window.showToast = (msg) => {
     <p class="sub">Painel de operações</p>
     <input type="password" id="admin-pw-input" placeholder="••••" maxlength="20" onkeyup="if(event.key==='Enter')adminLogin()">
     <button class="btn btn-yellow btn-admin" onclick="adminLogin()">Entrar</button>
-    <button class="btn btn-ghost" style="margin-top:10px" onclick="showView('view-home')">← Voltar</button>
+    <button class="btn btn-ghost" style="margin-top:10px" onclick="adminExit()">← Voltar</button>
     <span class="recover-link" onclick="recoverPassword()">Esqueci minha senha</span>
     <div id="admin-login-msg" class="msg hidden" style="margin-top:12px"></div>
   </div>
@@ -1475,13 +1932,14 @@ window.showToast = (msg) => {
 <div id="view-admin" class="view">
   <div class="admin-header">
     <div><h1>Painel HKE</h1><span>Gestão de fidelidade</span></div>
-    <button class="btn btn-ghost" style="width:auto;padding:8px 16px;font-size:12px" onclick="showView('view-home')">Sair</button>
+    <button class="btn btn-ghost" style="width:auto;padding:8px 16px;font-size:12px" onclick="adminExit()">Sair</button>
   </div>
   <div class="admin-body">
     <div class="stats-row">
       <div class="stat-card"><div class="stat-val" id="stat-clients">0</div><div class="stat-label">Clientes</div></div>
-      <div class="stat-card"><div class="stat-val" id="stat-codes">0</div><div class="stat-label">Códigos usados</div></div>
+      <div class="stat-card"><div class="stat-val" id="stat-codes">0</div><div class="stat-label" id="stat-codes-label">Códigos usados</div></div>
     </div>
+    <div id="stat-origens" class="origens-row"></div>
     <div class="admin-section">
       <h2>Queimar cupom do cliente</h2>
       <p style="font-size:12px;color:var(--gray);margin-bottom:12px">Insira o código que o cliente te enviou para queimar e confirmar o benefício.</p>
@@ -1492,7 +1950,7 @@ window.showToast = (msg) => {
       <div id="admin-burn-msg" class="msg hidden"></div>
     </div>
 
-    <div class="admin-section">
+    <div class="admin-section loyalty-only">
       <h2>Gerar código de pedido</h2>
       <div class="gen-code-display">
         <div class="code-val" id="admin-code-val">—</div>
@@ -1509,13 +1967,13 @@ window.showToast = (msg) => {
       <div id="admin-clients-list" class="clients-scroll"><div class="empty-state">Carregando...</div></div>
       <div id="clients-count" style="font-size:11px;color:var(--gray);text-align:right;margin-top:6px"></div>
       <button class="btn-admin btn-export" style="margin-top:12px" onclick="exportExcel()">⬇ Baixar lista completa (.csv)</button>
-      <button class="btn-admin" style="background:rgba(245,224,64,.1);color:var(--yellow);border:1px solid rgba(245,224,64,.25);margin-top:10px" onclick="showRanking()">🏆 Ver ranking completo</button>
+      <button class="btn-admin loyalty-only" style="background:rgba(245,224,64,.1);color:var(--yellow);border:1px solid rgba(245,224,64,.25);margin-top:10px" onclick="showRanking()">🏆 Ver ranking completo</button>
     </div>
     <div class="admin-section">
       <h2>⚙️ Configurações do programa</h2>
 
       <!-- Stamps to win -->
-      <div class="settings-row">
+      <div class="settings-row loyalty-only">
         <label class="settings-label">Selos para completar ciclo</label>
         <select id="cfg-stamps" class="settings-select" onchange="markSettingsDirty()">
           <option value="4">4 selos</option>
@@ -1528,7 +1986,7 @@ window.showToast = (msg) => {
 
       <!-- Welcome benefit toggle -->
       <div class="settings-row" style="margin-top:16px;padding-top:16px;border-top:1px solid rgba(255,255,255,.06)">
-        <label class="settings-label">Cupom de boas-vindas</label>
+        <label class="settings-label">Cupom de boas-vindas (escreva com o %, ex: 10% de desconto)</label>
         <label class="toggle-switch">
           <input type="checkbox" id="cfg-welcome-enabled" checked onchange="toggleWelcomeSettings()">
           <span class="toggle-slider"></span>
@@ -1539,11 +1997,12 @@ window.showToast = (msg) => {
         <div class="settings-row" style="margin-top:10px">
           <label class="settings-label">Descrição do benefício</label>
         </div>
-        <input type="text" id="cfg-welcome-value" value="15% de desconto" class="settings-input-full" oninput="updateWelcomePreview();markSettingsDirty()" placeholder="Ex: 15% de desconto ou 1 rolinho grátis">
-        <div class="settings-preview" id="welcome-preview">Preview: 15% de desconto</div>
+        <input type="text" id="cfg-welcome-value" value="10% de desconto" class="settings-input-full" oninput="updateWelcomePreview();markSettingsDirty()" placeholder="Ex: 15% de desconto ou 1 rolinho grátis">
+        <div class="settings-preview" id="welcome-preview">Preview: 10% de desconto</div>
       </div>
 
       <!-- Loyalty benefit -->
+      <div class="loyalty-only">
       <div class="settings-row" style="margin-top:16px;padding-top:16px;border-top:1px solid rgba(255,255,255,.06)">
         <label class="settings-label">Benefício ao completar ciclo</label>
       </div>
@@ -1552,13 +2011,14 @@ window.showToast = (msg) => {
       </div>
       <input type="text" id="cfg-loyalty-value" value="50% de desconto ou 8 gyozas grátis" class="settings-input-full" oninput="updateLoyaltyPreview();markSettingsDirty()" placeholder="Ex: 50% de desconto ou 8 gyozas grátis">
       <div class="settings-preview" id="loyalty-preview">Preview: 50% de desconto ou 8 gyozas grátis</div>
+      </div>
 
       <div id="settings-dirty-msg" style="display:none;font-size:12px;color:var(--yellow);margin-top:10px">⚠️ Há alterações não salvas</div>
       <button class="btn-admin" style="background:var(--yellow);color:var(--black);margin-top:12px;font-weight:700" onclick="saveSettings()">💾 Salvar configurações</button>
       <div id="settings-save-msg" class="msg hidden" style="margin-top:8px"></div>
     </div>
 
-    <div class="admin-section">
+    <div class="admin-section loyalty-only">
       <h2>Registros</h2>
       <button class="btn-admin" style="background:rgba(100,150,255,.1);color:#6496FF;border:1px solid rgba(100,150,255,.25);margin-bottom:10px" onclick="showStampLog()">📋 Registro de selos</button>
 
@@ -1576,36 +2036,38 @@ window.showToast = (msg) => {
 <div class="modal-overlay" id="modal-terms">
   <div class="modal-box">
     <button class="modal-close" onclick="closeTerms()">✕</button>
-    <h2>Termos e Condições</h2>
-    <div class="terms-content">
+    <h2 data-i18n="terms_title">Termos e Condições</h2>
+
+    <div class="terms-content terms-lang" data-lang="pt">
       <h3>1. Identificação</h3>
-      <p>Hong Kong Express, empresa de entrega de comida, doravante denominada "HKE", opera o Programa de Fidelidade digital disponível neste aplicativo.</p>
+      <p>Hong Kong Express, empresa de entrega de comida em Pipa (RN), doravante denominada "HKE", opera este cadastro de clientes e o cupom de boas-vindas.</p>
 
-      <h3>2. Coleta de dados pessoais (LGPD – Lei 13.709/2018)</h3>
-      <p>Em conformidade com a Lei Geral de Proteção de Dados Pessoais (LGPD), informamos que coletamos os seguintes dados pessoais: <strong>nome completo</strong> e <strong>número de WhatsApp</strong>. A base legal para o tratamento é o consentimento do titular (Art. 7º, inciso I da LGPD).</p>
+      <h3>2. Dados coletados (LGPD – Lei 13.709/2018)</h3>
+      <p>Coletamos: <strong>nome</strong>, <strong>sobrenome</strong>, <strong>número de WhatsApp</strong> e, se informada, a <strong>cidade</strong> onde você mora. Também registramos por onde o cadastro foi feito (ex.: flyer de pousada ou condomínio) e o idioma escolhido. A base legal é o seu consentimento (Art. 7º, inciso I da LGPD).</p>
 
-      <h3>3. Finalidade do tratamento</h3>
-      <p>Os dados coletados são utilizados exclusivamente para: (a) gestão do Programa de Fidelidade; (b) envio de códigos de pedido via WhatsApp; (c) comunicação de prêmios e benefícios.</p>
+      <h3>3. Finalidade</h3>
+      <p>Usamos esses dados para: (a) emitir e validar o seu cupom de boas-vindas; (b) atender os seus pedidos; (c) somente se você autorizar, enviar promoções, cupons especiais e novidades pelo WhatsApp.</p>
 
       <h3>4. Armazenamento e segurança</h3>
-      <p>Os dados são armazenados no Firebase Firestore (Google LLC), servidor localizado no Brasil (região southamerica-east1). A HKE adota medidas técnicas adequadas para proteção dos dados pessoais.</p>
+      <p>Os dados são armazenados no Firebase Firestore (Google LLC). A HKE adota medidas técnicas adequadas para proteção dos dados pessoais.</p>
 
       <h3>5. Direitos do titular</h3>
-      <p>Conforme Arts. 18 e 19 da LGPD, você tem direito a: confirmação do tratamento, acesso aos dados, correção, eliminação, portabilidade e revogação do consentimento. Para exercer seus direitos, entre em contato via WhatsApp.</p>
+      <p>Conforme Arts. 18 e 19 da LGPD, você tem direito a: confirmação do tratamento, acesso aos dados, correção, eliminação, portabilidade e revogação do consentimento. Para exercer seus direitos, fale com a gente pelo WhatsApp.</p>
 
       <h3>6. Compartilhamento</h3>
       <p>A HKE não vende, aluga ou compartilha seus dados pessoais com terceiros para fins comerciais.</p>
 
-      <h3>7. Cupom de Boas-vindas</h3>
-      <p>Novos clientes cadastrados no Programa de Fidelidade poderão receber um cupom de <strong>15% de desconto</strong> válido para uso único no primeiro pedido, sujeito à confirmação do operador após a realização do primeiro pedido.</p>
-      <p>O cupom de boas-vindas: (a) é pessoal e intransferível; (b) tem validade de 30 dias após a emissão; (c) <strong>não é acumulável com outras promoções, descontos ou cupons em vigor</strong>; (d) aplica-se apenas ao valor dos produtos, excluindo taxas de entrega; (e) é de concessão discricionária do operador, não constituindo direito adquirido pelo simples cadastro.</p>
-      <p><strong>Validação obrigatória por WhatsApp:</strong> O desconto de boas-vindas será aplicado exclusivamente mediante solicitação feita pelo número de WhatsApp cadastrado no momento do registro. Solicitações feitas por números distintos ao cadastrado serão automaticamente recusadas, independentemente de qual dispositivo o cupom tenha sido gerado.</p>
-      <p>Cadastros com dados falsos, números de WhatsApp inválidos ou criados com o único intuito de obter o desconto serão cancelados sem aviso prévio.</p>
-      <h3>8. Programa de Fidelidade</h3>
-      <p>A cada R$50,00 em pedidos confirmados o cliente recebe 1 (um) selo digital. Ao completar 5 (cinco) selos, o cliente recebe um cupom de 50% de desconto ou 8 gyozas grátis, válido para o próximo pedido. Os selos não são transferíveis e não têm valor monetário.</p>
+      <h3>7. Cupom de boas-vindas (<span class="pct-val">10</span>% OFF)</h3>
+      <p>Cada novo cliente cadastrado recebe um cupom de <strong><span class="pct-val">10</span>% de desconto</strong>, nas seguintes condições:</p>
+      <p>(a) <strong>um cupom por número de WhatsApp</strong>, de uso único; (b) válido <strong>somente na primeira compra</strong>; (c) válido apenas para pedidos feitos pelo <strong>WhatsApp da HKE</strong> ou pelo <strong>cardápio digital</strong> — <strong>não vale para pedidos pelo iFood</strong> ou outros aplicativos; (d) o pedido deve ser feito pelo número de WhatsApp cadastrado — pedidos de outros números serão recusados; (e) validade de 30 dias após a emissão; (f) não acumulável com outras promoções, descontos ou cupons; (g) aplica-se ao valor dos produtos, sem incluir a taxa de entrega; (h) cadastros com dados falsos, números inválidos ou duplicados serão cancelados sem aviso prévio.</p>
 
-      <h3>8. Prazo de validade</h3>
-      <p>Os selos acumulados têm validade de 12 meses a partir da data do último pedido registrado. Os cupões de desconto têm validade de 30 dias após emissão.</p>
+      <h3>8. Promoções pelo WhatsApp (opcional)</h3>
+      <p>Se você marcar a opção correspondente no cadastro, a HKE poderá enviar pelo WhatsApp promoções da semana, cupons especiais em datas comemorativas (ex.: Carnaval) e novidades. É opcional e não interfere no cupom de boas-vindas. Para deixar de receber, basta responder <strong>SAIR</strong> a qualquer momento.</p>
+
+      <div class="loyalty-only">
+        <h3>Programa de Fidelidade</h3>
+        <p>A cada R$50,00 em pedidos confirmados o cliente recebe 1 (um) selo digital. Ao completar 5 (cinco) selos, o cliente recebe um cupom de 50% de desconto ou 8 gyozas grátis, válido para o próximo pedido. Os selos não são transferíveis e não têm valor monetário. Os selos acumulados têm validade de 12 meses a partir da data do último pedido registrado.</p>
+      </div>
 
       <h3>9. Alterações</h3>
       <p>A HKE reserva-se o direito de modificar estes termos, com comunicação prévia ao cliente via WhatsApp.</p>
@@ -1613,9 +2075,45 @@ window.showToast = (msg) => {
       <h3>10. Foro</h3>
       <p>Fica eleito o foro da comarca de Natal, Estado do Rio Grande do Norte, Brasil, para dirimir quaisquer controvérsias decorrentes deste instrumento.</p>
 
-      <p style="margin-top:20px;font-size:11px;color:#666">Última atualização: Abril de 2026</p>
+      <p style="margin-top:20px;font-size:11px;color:#666">Última atualização: Dezembro de 2026</p>
     </div>
-    <button class="btn btn-yellow" style="margin-top:20px" onclick="closeTerms()">Entendi e aceito ✓</button>
+
+    <div class="terms-content terms-lang" data-lang="es" style="display:none">
+      <p style="font-size:11px;color:#777">Traducción al español con fines informativos. En caso de diferencia, prevalece la versión en portugués.</p>
+      <h3>1. Identificación</h3>
+      <p>Hong Kong Express, empresa de delivery de comida en Pipa (RN, Brasil), en adelante "HKE", opera este registro de clientes y el cupón de bienvenida.</p>
+
+      <h3>2. Datos que recopilamos (LGPD – Ley brasileña 13.709/2018)</h3>
+      <p>Recopilamos: <strong>nombre</strong>, <strong>apellido</strong>, <strong>número de WhatsApp</strong> y, si la informas, la <strong>ciudad</strong> donde vives. También registramos por dónde te registraste (ej.: folleto de posada o condominio) y el idioma elegido. La base legal es tu consentimiento (Art. 7º, inciso I de la LGPD).</p>
+
+      <h3>3. Finalidad</h3>
+      <p>Usamos estos datos para: (a) emitir y validar tu cupón de bienvenida; (b) atender tus pedidos; (c) solo si lo autorizas, enviarte promociones, cupones especiales y novedades por WhatsApp.</p>
+
+      <h3>4. Almacenamiento y seguridad</h3>
+      <p>Los datos se almacenan en Firebase Firestore (Google LLC). HKE adopta medidas técnicas adecuadas para proteger los datos personales.</p>
+
+      <h3>5. Tus derechos</h3>
+      <p>Según los Arts. 18 y 19 de la LGPD, tienes derecho a: confirmación del tratamiento, acceso a los datos, corrección, eliminación, portabilidad y revocación del consentimiento. Para ejercerlos, escríbenos por WhatsApp.</p>
+
+      <h3>6. Compartición</h3>
+      <p>HKE no vende, alquila ni comparte tus datos personales con terceros con fines comerciales.</p>
+
+      <h3>7. Cupón de bienvenida (<span class="pct-val">10</span>% OFF)</h3>
+      <p>Cada cliente nuevo registrado recibe un cupón de <strong><span class="pct-val">10</span>% de descuento</strong>, con estas condiciones:</p>
+      <p>(a) <strong>un cupón por número de WhatsApp</strong>, de uso único; (b) válido <strong>solo en la primera compra</strong>; (c) válido solo para pedidos hechos por el <strong>WhatsApp de HKE</strong> o por el <strong>menú digital</strong> — <strong>no vale para pedidos por iFood</strong> ni otras aplicaciones; (d) el pedido debe hacerse desde el número de WhatsApp registrado — se rechazarán pedidos de otros números; (e) válido por 30 días desde su emisión; (f) no acumulable con otras promociones, descuentos o cupones; (g) se aplica al valor de los productos, sin incluir el costo de envío; (h) los registros con datos falsos, números inválidos o duplicados serán cancelados sin previo aviso.</p>
+
+      <h3>8. Promociones por WhatsApp (opcional)</h3>
+      <p>Si marcas la opción correspondiente al registrarte, HKE podrá enviarte por WhatsApp promociones de la semana, cupones especiales en fechas especiales (ej.: Carnaval) y novedades. Es opcional y no afecta el cupón de bienvenida. Para dejar de recibirlas, responde <strong>SALIR</strong> en cualquier momento.</p>
+
+      <h3>9. Cambios</h3>
+      <p>HKE se reserva el derecho de modificar estos términos, avisando previamente al cliente por WhatsApp.</p>
+
+      <h3>10. Jurisdicción</h3>
+      <p>Para resolver cualquier controversia se elige el foro de la comarca de Natal, Estado de Rio Grande do Norte, Brasil.</p>
+
+      <p style="margin-top:20px;font-size:11px;color:#666">Última actualización: diciembre de 2026</p>
+    </div>
+    <button class="btn btn-yellow" style="margin-top:20px" onclick="closeTerms()" data-i18n="terms_ok">Entendi ✓</button>
   </div>
 </div>
 
@@ -1707,7 +2205,7 @@ window.showToast = (msg) => {
     <div style="background:linear-gradient(135deg,rgba(245,224,64,.15),rgba(245,224,64,.06));border:1.5px solid rgba(245,224,64,.4);border-radius:14px;padding:20px;margin-bottom:16px">
       <div style="font-size:11px;font-weight:700;letter-spacing:2px;color:var(--gray);text-transform:uppercase;margin-bottom:8px">Seu código exclusivo</div>
       <div style="font-size:28px;font-weight:700;letter-spacing:6px;color:var(--yellow);text-shadow:0 0 14px rgba(245,224,64,.5)" id="welcome-code-val">—</div>
-      <div style="font-size:13px;color:var(--gray);margin-top:8px" id="welcome-benefit-label">15% de desconto no próximo pedido</div>
+      <div style="font-size:13px;color:var(--gray);margin-top:8px" id="welcome-benefit-label">10% de desconto no próximo pedido</div>
     </div>
     <p style="font-size:12px;color:var(--gray2);margin-bottom:16px">Envie este código pelo WhatsApp para obter seu desconto no primeiro pedido.<br>⚠️ Válido apenas para o número cadastrado.</p>
     <button class="btn btn-yellow" onclick="copyWelcomeCode()" style="margin-bottom:10px">📲 Copiar e enviar pelo WhatsApp</button>
