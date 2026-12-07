@@ -48,6 +48,7 @@ let currentGeneratedCode = null;
 const MODO_CADASTRO = window.MODO_CADASTRO === true;
 const HKE_WA = '558487068744';
 const CARDAPIO_URL = 'https://hkexpres.github.io/Hong-Kong-Express-CARDAPIO/';
+window.CARDAPIO_URL = CARDAPIO_URL;
 const URL_PARAMS = new URLSearchParams(location.search);
 // Origin of the sign-up, from the flyer link: ?origem=condominio / ?origem=pousada (none → "direto")
 const ORIGEM = (() => {
@@ -103,7 +104,8 @@ const I18N = {
     btn_open_chat: 'Abrir WhatsApp da HKE',
     wa_hello: 'Olá, Hong Kong Express!',
     btn_order: 'Pedir agora com meu desconto',
-    btn_menu: 'Ver cardápio e montar pedido',
+    btn_menu: 'Ver cardápio →',
+    link_menu_before: 'Ver cardápio antes →',
     cp_tap_copy: 'Toque no código para copiar',
     cp_fine: 'Válido só pelo WhatsApp cadastrado. Não vale no iFood.',
     copied: 'Código copiado ✓',
@@ -144,7 +146,8 @@ const I18N = {
     btn_open_chat: 'Abrir WhatsApp de HKE',
     wa_hello: '¡Hola, Hong Kong Express!',
     btn_order: 'Pedir ahora con mi descuento',
-    btn_menu: 'Ver menú y armar pedido',
+    btn_menu: 'Ver menú →',
+    link_menu_before: 'Ver menú antes →',
     cp_tap_copy: 'Toca el código para copiarlo',
     cp_fine: 'Válido solo desde el WhatsApp registrado. No vale en iFood.',
     copied: 'Código copiado ✓',
@@ -1788,6 +1791,7 @@ window.showToast = (msg) => {
   .cp-label { font-size:11px; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:var(--gray); margin-bottom:10px; }
   .cp-code { font-size:34px; font-weight:700; letter-spacing:6px; color:var(--yellow); text-shadow:0 0 14px rgba(245,224,64,.5); user-select:none; -webkit-user-select:none; }
   .cp-benefit { font-size:16px; font-weight:700; color:var(--white); margin-top:10px; }
+  .menu-link { display:inline-block; margin-top:12px; padding:6px 10px; font-size:14px; font-weight:600; color:var(--yellow); text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
   .cp-tap { font-size:11px; color:var(--gray); margin-top:8px; }
   .cp-box:active { transform:scale(.98); }
   .cp-fine { font-size:12px; color:var(--gray); margin-top:14px; line-height:1.5; }
@@ -1836,6 +1840,7 @@ window.showToast = (msg) => {
       <div class="reg-hero-pct"><span class="pct-val">10</span>% OFF</div>
       <div class="reg-hero-sub" data-i18n="hero_sub">na sua 1ª compra</div>
       <div class="reg-hero-channels" data-i18n="hero_channels">Pedidos pelo WhatsApp ou cardápio digital</div>
+      <a class="menu-link" onclick="window.open(CARDAPIO_URL,'_blank')" data-i18n="link_menu_before">Ver cardápio antes →</a>
       <div class="reg-extra" data-i18n-html="hero_extra"></div>
     </div>
     <div class="reg-two">
@@ -1884,13 +1889,14 @@ window.showToast = (msg) => {
         <div class="cp-tap" data-i18n="cp_tap_copy">Toque no código para copiar</div>
       </div>
       <button class="btn btn-red" onclick="orderWhatsApp()" data-i18n="btn_order">Pedir agora com meu desconto</button>
-      <button class="btn btn-outline-red" onclick="openCardapio()" data-i18n="btn_menu">Ver cardápio e montar pedido</button>
+      <a class="menu-link" onclick="openCardapio()" data-i18n="btn_menu">Ver cardápio →</a>
       <p class="cp-fine" data-i18n="cp_fine"></p>
     </div>
     <div id="cp-msg" class="msg info" style="display:none"></div>
     <div id="cp-sent" style="display:none">
       <div class="msg success" id="cp-sent-text" style="font-size:15px;line-height:1.5;padding:16px"></div>
       <button class="btn btn-red" style="margin-top:14px" onclick="openHkeChat()" data-i18n="btn_open_chat">Abrir WhatsApp da HKE</button>
+      <a class="menu-link" onclick="window.open(CARDAPIO_URL,'_blank')" data-i18n="btn_menu">Ver cardápio →</a>
     </div>
   </div>
 </div>
