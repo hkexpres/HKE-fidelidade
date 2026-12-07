@@ -47,6 +47,7 @@ let currentGeneratedCode = null;
 // ══════════════════════════════════
 const MODO_CADASTRO = window.MODO_CADASTRO === true;
 const HKE_WA = '558487068744';
+const CARDAPIO_URL = 'https://hkexpres.github.io/Hong-Kong-Express-CARDAPIO/';
 const URL_PARAMS = new URLSearchParams(location.search);
 // Origin of the sign-up, from the flyer link: ?origem=condominio / ?origem=pousada (none → "direto")
 const ORIGEM = (() => {
@@ -101,9 +102,12 @@ const I18N = {
     cp_sent: 'Seu cupom {code} foi enviado para a HKE pelo WhatsApp em {date}. Continue seu pedido por lá! 🥡',
     btn_open_chat: 'Abrir WhatsApp da HKE',
     wa_hello: 'Olá, Hong Kong Express!',
-    btn_order: 'Pedir agora pelo WhatsApp',
-    btn_copy: 'Copiar código',
+    btn_order: 'Pedir agora com meu desconto',
+    btn_menu: 'Ver cardápio e montar pedido',
+    cp_tap_copy: 'Toque no código para copiar',
+    cp_fine: 'Válido só pelo WhatsApp cadastrado. Não vale no iFood.',
     copied: 'Código copiado ✓',
+    copied_menu: 'Código copiado! Envie pelo WhatsApp ao finalizar o pedido.',
     cp_tip: 'Dica: tire um print desta tela. Seu cupom também fica salvo neste link.',
     cp_not_you: 'Não é você? Cadastrar outro número',
     cp_used: 'Este cupom já foi utilizado. Obrigado por pedir com a gente! 🥡',
@@ -139,9 +143,12 @@ const I18N = {
     cp_sent: 'Tu cupón {code} fue enviado a HKE por WhatsApp el {date}. ¡Sigue tu pedido por ahí! 🥡',
     btn_open_chat: 'Abrir WhatsApp de HKE',
     wa_hello: '¡Hola, Hong Kong Express!',
-    btn_order: 'Pedir ahora por WhatsApp',
-    btn_copy: 'Copiar código',
+    btn_order: 'Pedir ahora con mi descuento',
+    btn_menu: 'Ver menú y armar pedido',
+    cp_tap_copy: 'Toca el código para copiarlo',
+    cp_fine: 'Válido solo desde el WhatsApp registrado. No vale en iFood.',
     copied: 'Código copiado ✓',
+    copied_menu: '¡Código copiado! Envíalo por WhatsApp al finalizar el pedido.',
     cp_tip: 'Tip: haz una captura de pantalla. Tu cupón también queda guardado en este enlace.',
     cp_not_you: '¿No eres tú? Registrar otro número',
     cp_used: 'Este cupón ya fue utilizado. ¡Gracias por pedir con nosotros! 🥡',
@@ -297,7 +304,6 @@ function fillCouponTexts() {
     active.style.display = 'block';
     document.getElementById('cp-code').textContent = coupon.code;
     document.getElementById('cp-benefit').textContent = tr('cp_benefit', { pct: PCT() });
-    document.getElementById('cp-conditions').innerHTML = tr('cp_conditions', { phone: esc(client.phoneDisplay || client.phone) });
   }
 }
 
@@ -320,6 +326,16 @@ window.orderWhatsApp = async () => {
       await updateDoc(ref, { coupons });
     }
   } catch (e) { console.error('auto-burn failed:', e); }
+};
+
+// Menu: copy the code first so the client can paste it in WhatsApp when the order closes
+window.openCardapio = () => {
+  const code = couponState && couponState.coupon ? couponState.coupon.code : '';
+  window.open(CARDAPIO_URL, '_blank');
+  const done = () => showToast(tr('copied_menu'));
+  if (!code) return;
+  if (navigator.clipboard) navigator.clipboard.writeText(code).then(done).catch(() => fallbackCopy(code, done));
+  else fallbackCopy(code, done);
 };
 
 window.openHkeChat = () => window.open(waLink(tr('wa_hello')), '_blank');
@@ -1727,7 +1743,7 @@ window.showToast = (msg) => {
   .rank-coupon { display:inline-block; font-size:10px; background:rgba(245,224,64,.15); color:var(--yellow); border-radius:6px; padding:2px 8px; margin-top:4px; border:1px solid rgba(245,224,64,.25); }
 
   /* TOAST */
-  .toast { position:fixed; bottom:30px; left:50%; transform:translateX(-50%) translateY(80px); background:var(--black2); color:var(--white); border:1px solid rgba(255,255,255,.1); padding:12px 24px; border-radius:30px; font-size:14px; font-weight:500; z-index:999; transition:transform .3s cubic-bezier(.34,1.56,.64,1); white-space:nowrap; }
+  .toast { position:fixed; bottom:30px; left:50%; transform:translateX(-50%) translateY(80px); background:var(--black2); color:var(--white); border:1px solid rgba(255,255,255,.1); padding:12px 24px; border-radius:30px; font-size:14px; font-weight:500; z-index:999; transition:transform .3s cubic-bezier(.34,1.56,.64,1); max-width:90vw; width:max-content; text-align:center; line-height:1.4; }
   .toast.show { transform:translateX(-50%) translateY(0); }
 
   /* CELEBRATION */
@@ -1768,10 +1784,13 @@ window.showToast = (msg) => {
   /* COUPON VIEW */
   .coupon-view { text-align:center; padding-top:0; }
   .cp-hello { font-family:'Noto Serif SC',serif; font-size:22px; color:var(--white); margin-bottom:16px; }
-  .cp-box { background:linear-gradient(135deg,rgba(245,224,64,.15),rgba(245,224,64,.05)); border:1.5px dashed rgba(245,224,64,.55); border-radius:18px; padding:22px 16px; margin-bottom:16px; animation:pulseY 2.5s ease-in-out infinite; }
+  .cp-box { cursor:pointer; -webkit-tap-highlight-color:transparent; background:linear-gradient(135deg,rgba(245,224,64,.15),rgba(245,224,64,.05)); border:1.5px dashed rgba(245,224,64,.55); border-radius:18px; padding:22px 16px; margin-bottom:16px; animation:pulseY 2.5s ease-in-out infinite; }
   .cp-label { font-size:11px; font-weight:700; letter-spacing:2px; text-transform:uppercase; color:var(--gray); margin-bottom:10px; }
-  .cp-code { font-size:34px; font-weight:700; letter-spacing:6px; color:var(--yellow); text-shadow:0 0 14px rgba(245,224,64,.5); user-select:all; }
+  .cp-code { font-size:34px; font-weight:700; letter-spacing:6px; color:var(--yellow); text-shadow:0 0 14px rgba(245,224,64,.5); user-select:none; -webkit-user-select:none; }
   .cp-benefit { font-size:16px; font-weight:700; color:var(--white); margin-top:10px; }
+  .cp-tap { font-size:11px; color:var(--gray); margin-top:8px; }
+  .cp-box:active { transform:scale(.98); }
+  .cp-fine { font-size:12px; color:var(--gray); margin-top:14px; line-height:1.5; }
   .cp-how { text-align:left; background:var(--black2); border:1px solid rgba(255,255,255,.06); border-radius:14px; padding:14px 16px; margin-top:16px; }
   .cp-how h3 { font-size:11px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase; color:var(--gray); margin-bottom:8px; }
   .cp-how ul { padding-left:18px; font-size:13px; color:#BBB; line-height:1.6; }
@@ -1858,18 +1877,15 @@ window.showToast = (msg) => {
     <img class="logo-img reg-logo" alt="Hong Kong Express">
     <div class="cp-hello" id="cp-hello"></div>
     <div id="cp-active" style="display:none">
-      <div class="cp-box">
+      <div class="cp-box" onclick="copyCouponCode()" role="button" tabindex="0">
         <div class="cp-label" data-i18n="cp_title">Seu cupom de boas-vindas</div>
         <div class="cp-code" id="cp-code">—</div>
         <div class="cp-benefit" id="cp-benefit"></div>
+        <div class="cp-tap" data-i18n="cp_tap_copy">Toque no código para copiar</div>
       </div>
-      <button class="btn btn-red" onclick="orderWhatsApp()" data-i18n="btn_order">Pedir agora pelo WhatsApp</button>
-      <button class="btn btn-outline-red" onclick="copyCouponCode()" data-i18n="btn_copy">Copiar código</button>
-      <div class="cp-how">
-        <h3 data-i18n="cp_how">Como usar</h3>
-        <ul id="cp-conditions"></ul>
-      </div>
-      <p class="cp-tip" data-i18n="cp_tip"></p>
+      <button class="btn btn-red" onclick="orderWhatsApp()" data-i18n="btn_order">Pedir agora com meu desconto</button>
+      <button class="btn btn-outline-red" onclick="openCardapio()" data-i18n="btn_menu">Ver cardápio e montar pedido</button>
+      <p class="cp-fine" data-i18n="cp_fine"></p>
     </div>
     <div id="cp-msg" class="msg info" style="display:none"></div>
     <div id="cp-sent" style="display:none">
