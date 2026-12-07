@@ -76,13 +76,12 @@ const I18N = {
   pt: {
     hero_sub: 'na sua 1ª compra',
     hero_channels: 'Pedidos pelo WhatsApp ou cardápio digital',
-    hero_extra: '<strong>E mais:</strong> promoções da semana e cupons especiais (tipo <strong>CARNAVAL10</strong>) só para clientes cadastrados.',
+    hero_extra: '<strong>Cupons com descontos especiais</strong> só para clientes cadastrados.',
     lbl_name: 'Nome', ph_name: 'Ex: Marina',
     lbl_lastname: 'Sobrenome', ph_lastname: 'Ex: Silva',
     lbl_phone: 'WhatsApp',
     lbl_city: 'Cidade onde você mora (opcional)', ph_city: 'Ex: Natal',
-    terms_html: 'Li e aceito os <a onclick="showTerms()">Termos e Condições</a> e a Política de Privacidade (LGPD).',
-    promos_lbl: 'Quero receber promoções e cupons exclusivos pelo WhatsApp (opcional)',
+    terms_html: 'Li e aceito os <a onclick="showTerms()">Termos e Condições</a> e a Política de Privacidade (LGPD), incluindo receber descontos e promoções da HKE pelo WhatsApp.',
     btn_submit: 'Quero meu cupom →',
     country_other: 'Outro',
     ph_phone_other: '+ código do país + número',
@@ -112,13 +111,12 @@ const I18N = {
   es: {
     hero_sub: 'en tu 1ª compra',
     hero_channels: 'Pedidos por WhatsApp o menú digital',
-    hero_extra: '<strong>Y además:</strong> promociones de la semana y cupones especiales (tipo <strong>CARNAVAL10</strong>) solo para clientes registrados.',
+    hero_extra: '<strong>Cupones con descuentos especiales</strong> solo para clientes registrados.',
     lbl_name: 'Nombre', ph_name: 'Ej: Lucía',
     lbl_lastname: 'Apellido', ph_lastname: 'Ej: García',
     lbl_phone: 'WhatsApp',
     lbl_city: 'Ciudad donde vives (opcional)', ph_city: 'Ej: Buenos Aires',
-    terms_html: 'Leí y acepto los <a onclick="showTerms()">Términos y Condiciones</a> y la Política de Privacidad (LGPD).',
-    promos_lbl: 'Quiero recibir promociones y cupones exclusivos por WhatsApp (opcional)',
+    terms_html: 'Leí y acepto los <a onclick="showTerms()">Términos y Condiciones</a> y la Política de Privacidad (LGPD), incluido recibir descuentos y promociones de HKE por WhatsApp.',
     btn_submit: 'Quiero mi cupón →',
     country_other: 'Otro',
     ph_phone_other: '+ código de país + número',
@@ -308,7 +306,7 @@ window.notYou = () => {
   currentUser = null; couponState = null;
   localStorage.removeItem('hke_user');
   ['reg-name','reg-lastname','reg-phone','reg-city'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
-  ['reg-terms','reg-promos'].forEach(id => { const el = document.getElementById(id); if (el) el.checked = false; });
+  ['reg-terms'].forEach(id => { const el = document.getElementById(id); if (el) el.checked = false; });
   document.getElementById('reg-msg').className = 'msg hidden';
   showView('view-register');
 };
@@ -468,7 +466,7 @@ window.registerClient = async () => {
   const norm = normalizePhone(country, document.getElementById('reg-phone').value);
   const cidade = cleanText(document.getElementById('reg-city').value, 60);
   const terms = document.getElementById('reg-terms').checked;
-  const aceitaPromos = document.getElementById('reg-promos').checked;
+  const aceitaPromos = terms; // accepting the terms includes WhatsApp promos (terms §8)
 
   if (!firstName || firstName.length < 2) { showRegMsg(tr('err_name'),'error'); return; }
   if (!lastName || lastName.length < 2) { showRegMsg(tr('err_lastname'),'error'); return; }
@@ -1817,10 +1815,6 @@ window.showToast = (msg) => {
       <input type="checkbox" id="reg-terms">
       <label for="reg-terms" data-i18n-html="terms_html"></label>
     </div>
-    <div class="terms-row optional">
-      <input type="checkbox" id="reg-promos">
-      <label for="reg-promos" data-i18n="promos_lbl">Quero receber promoções e cupons exclusivos pelo WhatsApp (opcional)</label>
-    </div>
     <button class="btn btn-red" id="reg-submit" onclick="registerClient()" data-i18n="btn_submit">Quero meu cupom →</button>
     <div id="reg-msg" class="msg hidden"></div>
   </div>
@@ -2046,7 +2040,7 @@ window.showToast = (msg) => {
       <p>Coletamos: <strong>nome</strong>, <strong>sobrenome</strong>, <strong>número de WhatsApp</strong> e, se informada, a <strong>cidade</strong> onde você mora. Também registramos por onde o cadastro foi feito (ex.: flyer de pousada ou condomínio) e o idioma escolhido. A base legal é o seu consentimento (Art. 7º, inciso I da LGPD).</p>
 
       <h3>3. Finalidade</h3>
-      <p>Usamos esses dados para: (a) emitir e validar o seu cupom de boas-vindas; (b) atender os seus pedidos; (c) somente se você autorizar, enviar promoções, cupons especiais e novidades pelo WhatsApp.</p>
+      <p>Usamos esses dados para: (a) emitir e validar o seu cupom de boas-vindas; (b) atender os seus pedidos; (c) enviar pelo WhatsApp comunicações com descontos, promoções, cupons especiais e benefícios.</p>
 
       <h3>4. Armazenamento e segurança</h3>
       <p>Os dados são armazenados no Firebase Firestore (Google LLC). A HKE adota medidas técnicas adequadas para proteção dos dados pessoais.</p>
@@ -2061,8 +2055,8 @@ window.showToast = (msg) => {
       <p>Cada novo cliente cadastrado recebe um cupom de <strong><span class="pct-val">10</span>% de desconto</strong>, nas seguintes condições:</p>
       <p>(a) <strong>um cupom por número de WhatsApp</strong>, de uso único; (b) válido <strong>somente na primeira compra</strong>; (c) válido apenas para pedidos feitos pelo <strong>WhatsApp da HKE</strong> ou pelo <strong>cardápio digital</strong> — <strong>não vale para pedidos pelo iFood</strong> ou outros aplicativos; (d) o pedido deve ser feito pelo número de WhatsApp cadastrado — pedidos de outros números serão recusados; (e) validade de 30 dias após a emissão; (f) não acumulável com outras promoções, descontos ou cupons; (g) aplica-se ao valor dos produtos, sem incluir a taxa de entrega; (h) cadastros com dados falsos, números inválidos ou duplicados serão cancelados sem aviso prévio.</p>
 
-      <h3>8. Promoções pelo WhatsApp (opcional)</h3>
-      <p>Se você marcar a opção correspondente no cadastro, a HKE poderá enviar pelo WhatsApp promoções da semana, cupons especiais em datas comemorativas (ex.: Carnaval) e novidades. É opcional e não interfere no cupom de boas-vindas. Para deixar de receber, basta responder <strong>SAIR</strong> a qualquer momento.</p>
+      <h3>8. Comunicações pelo WhatsApp</h3>
+      <p>Ao aceitar estes Termos, você concorda em receber da HKE, pelo WhatsApp cadastrado, comunicações com <strong>descontos, promoções, cupons especiais e benefícios</strong> exclusivos para clientes cadastrados. Você pode deixar de receber a qualquer momento: basta responder <strong>SAIR</strong>. Deixar de receber não cancela o seu cupom de boas-vindas.</p>
 
       <div class="loyalty-only">
         <h3>Programa de Fidelidade</h3>
@@ -2087,7 +2081,7 @@ window.showToast = (msg) => {
       <p>Recopilamos: <strong>nombre</strong>, <strong>apellido</strong>, <strong>número de WhatsApp</strong> y, si la informas, la <strong>ciudad</strong> donde vives. También registramos por dónde te registraste (ej.: folleto de posada o condominio) y el idioma elegido. La base legal es tu consentimiento (Art. 7º, inciso I de la LGPD).</p>
 
       <h3>3. Finalidad</h3>
-      <p>Usamos estos datos para: (a) emitir y validar tu cupón de bienvenida; (b) atender tus pedidos; (c) solo si lo autorizas, enviarte promociones, cupones especiales y novedades por WhatsApp.</p>
+      <p>Usamos estos datos para: (a) emitir y validar tu cupón de bienvenida; (b) atender tus pedidos; (c) enviarte por WhatsApp comunicaciones con descuentos, promociones, cupones especiales y beneficios.</p>
 
       <h3>4. Almacenamiento y seguridad</h3>
       <p>Los datos se almacenan en Firebase Firestore (Google LLC). HKE adopta medidas técnicas adecuadas para proteger los datos personales.</p>
@@ -2102,8 +2096,8 @@ window.showToast = (msg) => {
       <p>Cada cliente nuevo registrado recibe un cupón de <strong><span class="pct-val">10</span>% de descuento</strong>, con estas condiciones:</p>
       <p>(a) <strong>un cupón por número de WhatsApp</strong>, de uso único; (b) válido <strong>solo en la primera compra</strong>; (c) válido solo para pedidos hechos por el <strong>WhatsApp de HKE</strong> o por el <strong>menú digital</strong> — <strong>no vale para pedidos por iFood</strong> ni otras aplicaciones; (d) el pedido debe hacerse desde el número de WhatsApp registrado — se rechazarán pedidos de otros números; (e) válido por 30 días desde su emisión; (f) no acumulable con otras promociones, descuentos o cupones; (g) se aplica al valor de los productos, sin incluir el costo de envío; (h) los registros con datos falsos, números inválidos o duplicados serán cancelados sin previo aviso.</p>
 
-      <h3>8. Promociones por WhatsApp (opcional)</h3>
-      <p>Si marcas la opción correspondiente al registrarte, HKE podrá enviarte por WhatsApp promociones de la semana, cupones especiales en fechas especiales (ej.: Carnaval) y novedades. Es opcional y no afecta el cupón de bienvenida. Para dejar de recibirlas, responde <strong>SALIR</strong> en cualquier momento.</p>
+      <h3>8. Comunicaciones por WhatsApp</h3>
+      <p>Al aceptar estos Términos, aceptas recibir de HKE, en el WhatsApp registrado, comunicaciones con <strong>descuentos, promociones, cupones especiales y beneficios</strong> exclusivos para clientes registrados. Puedes dejar de recibirlas en cualquier momento: solo responde <strong>SALIR</strong>. Dejar de recibirlas no cancela tu cupón de bienvenida.</p>
 
       <h3>9. Cambios</h3>
       <p>HKE se reserva el derecho de modificar estos términos, avisando previamente al cliente por WhatsApp.</p>
