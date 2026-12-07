@@ -84,9 +84,9 @@ const I18N = {
     lbl_lastname: 'Sobrenome', ph_lastname: 'Ex: Silva',
     lbl_phone: 'WhatsApp',
     lbl_city: 'Cidade onde você mora (opcional)', ph_city: 'Ex: Natal',
-    terms_html: 'Ao tocar em “Quero meu cupom”, você aceita os <a onclick="showTerms()">Termos e Condições</a> e a Política de Privacidade (LGPD), incluindo receber descontos e promoções da HKE pelo WhatsApp.',
+    terms_html: 'Ao tocar em “Quero meu desconto”, você aceita os <a onclick="showTerms()">Termos e Condições</a> e a Política de Privacidade (LGPD), incluindo receber descontos e promoções da HKE pelo WhatsApp.',
     terms_link: '📄 Ver Termos e Condições',
-    btn_submit: 'Quero meu cupom →',
+    btn_submit: 'Quero meu desconto →',
     country_other: 'Outro',
     ph_phone_other: '+ código do país + número',
     err_name: 'Digite seu nome', err_lastname: 'Digite seu sobrenome',
@@ -127,9 +127,9 @@ const I18N = {
     lbl_lastname: 'Apellido', ph_lastname: 'Ej: García',
     lbl_phone: 'WhatsApp',
     lbl_city: 'Ciudad donde vives (opcional)', ph_city: 'Ej: Buenos Aires',
-    terms_html: 'Al tocar “Quiero mi cupón”, aceptas los <a onclick="showTerms()">Términos y Condiciones</a> y la Política de Privacidad (LGPD), incluido recibir descuentos y promociones de HKE por WhatsApp.',
+    terms_html: 'Al tocar “Quiero mi descuento”, aceptas los <a onclick="showTerms()">Términos y Condiciones</a> y la Política de Privacidad (LGPD), incluido recibir descuentos y promociones de HKE por WhatsApp.',
     terms_link: '📄 Ver Términos y Condiciones',
-    btn_submit: 'Quiero mi cupón →',
+    btn_submit: 'Quiero mi descuento →',
     country_other: 'Otro',
     ph_phone_other: '+ código de país + número',
     err_name: 'Escribe tu nombre', err_lastname: 'Escribe tu apellido',
@@ -1794,7 +1794,8 @@ window.showToast = (msg) => {
   .menu-link { display:inline-block; margin-top:12px; padding:6px 10px; font-size:14px; font-weight:600; color:var(--yellow); text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
   .reg-legal { font-size:11px; color:var(--gray); line-height:1.5; text-align:center; margin-top:12px; }
   .reg-legal a, .reg-legal-link a { color:var(--yellow); text-decoration:underline; cursor:pointer; }
-  .reg-legal-link { text-align:center; font-size:13px; font-weight:600; margin-top:8px; }
+  .reg-legal-link { text-align:center; font-size:11px; font-weight:400; margin-top:4px; }
+  #reg-submit { font-size:20px; font-weight:800; padding:20px 15px; border-radius:14px; letter-spacing:.3px; box-shadow:0 0 28px var(--red-glow); }
   .cp-tap { font-size:11px; color:var(--gray); margin-top:8px; }
   .cp-box:active { transform:scale(.98); }
   .cp-fine { font-size:12px; color:var(--gray); margin-top:14px; line-height:1.5; }
@@ -1867,7 +1868,7 @@ window.showToast = (msg) => {
       <label for="reg-city" data-i18n="lbl_city">Cidade onde você mora (opcional)</label>
       <input type="text" id="reg-city" data-i18n-ph="ph_city" placeholder="Ex: Natal" maxlength="60">
     </div>
-    <button class="btn btn-red" id="reg-submit" onclick="registerClient()" data-i18n="btn_submit">Quero meu cupom →</button>
+    <button class="btn btn-red" id="reg-submit" onclick="registerClient()" data-i18n="btn_submit">Quero meu desconto →</button>
     <div id="reg-msg" class="msg hidden"></div>
     <p class="reg-legal" data-i18n-html="terms_html"></p>
     <div class="reg-legal-link"><a onclick="showTerms()" data-i18n="terms_link">📄 Ver Termos e Condições</a></div>
